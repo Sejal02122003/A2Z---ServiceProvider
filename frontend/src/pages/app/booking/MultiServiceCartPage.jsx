@@ -26,6 +26,7 @@ import { bookingsApi } from '../../../api/bookingsApi.js'
 import { paymentsApi } from '../../../api/paymentsApi.js'
 import { readAppUserLocation } from '../../../lib/appUserLocationStorage.js'
 import { GlassPanel } from '../../../components/ui/GlassPanel.jsx'
+import { MinimumBookingAlert } from '../../../components/app/booking/MinimumBookingAlert.jsx'
 import { getCategoryImageUrl, onCategoryImgError } from '../../../lib/labourCategoryDisplay.js'
 import { SelectAddressSheet } from '../../../components/app/address/SelectAddressSheet.jsx'
 
@@ -186,6 +187,8 @@ export function MultiServiceCartPage() {
   const billTotal = Math.max(0, billData?.totalAmount ?? subTotal + platformFee + taxes + userCommissionAmount)
   const totalAmount = Math.max(0, billTotal - walletDiscountApplied)
   const walletCoversBill = walletActive && walletUsable >= billTotal
+  const minimumBooking = billData?.minimumBooking
+  const isBelowMinimumBooking = Boolean(minimumBooking && minimumBooking.isMet === false)
 
   // If the bill changes so the wallet can no longer be used, switch the wallet toggle off
   useEffect(() => {
@@ -197,6 +200,14 @@ export function MultiServiceCartPage() {
 
     if (cartItems.length === 0) {
       setSubmitError('Cart is empty. Please add services first.')
+      return
+    }
+
+    if (isBelowMinimumBooking) {
+      setSubmitError(
+        minimumBooking?.message ||
+          `Minimum booking amount of ₹${Number(minimumBooking?.minimumAmount || 0).toLocaleString('en-IN')} is required.`
+      )
       return
     }
 
@@ -910,6 +921,13 @@ export function MultiServiceCartPage() {
           </div>
         </section>
 
+        {/* Minimum Booking Requirement Alert */}
+        <MinimumBookingAlert
+          minimumBooking={minimumBooking}
+          actionLabel="Add More Services"
+          onAction={() => navigate('/user/services')}
+        />
+
         {/* Error message */}
         {(calcError || submitError) && (
           <div className="rounded-2xl border border-rose-200 bg-rose-50 p-3 flex items-center gap-2 text-rose-700 text-xs font-semibold">
@@ -932,6 +950,14 @@ export function MultiServiceCartPage() {
         }}
         className="fixed inset-x-3 sm:inset-x-4 z-40 max-w-2xl mx-auto rounded-3xl bg-white/95 border border-slate-200/90 px-4 py-3 sm:px-5 sm:py-3.5 backdrop-blur-md shadow-[0_12px_40px_rgba(0,0,0,0.14),0_4px_16px_rgba(0,0,0,0.06)]"
       >
+        {isBelowMinimumBooking && (
+          <div className="mb-2 flex items-center justify-between rounded-xl border border-rose-200 bg-rose-50 px-3 py-1.5 text-[11px] font-bold text-rose-800">
+            <span>Min. booking required: ₹{Number(minimumBooking?.minimumAmount || 0).toLocaleString('en-IN')}</span>
+            <span className="font-mono text-rose-700">
+              Add ₹{Number(minimumBooking?.shortfall || 0).toLocaleString('en-IN')} more
+            </span>
+          </div>
+        )}
         <div className="flex items-center justify-between gap-3">
           <div>
             <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Total Payable</p>
@@ -942,7 +968,7 @@ export function MultiServiceCartPage() {
 
           <button
             type="button"
-            disabled={isSubmitting || calcLoading}
+            disabled={isSubmitting || calcLoading || isBelowMinimumBooking}
             onClick={handleCheckout}
             className="flex-1 max-w-xs rounded-full bg-brand py-3.5 px-4 text-xs font-black uppercase tracking-wider text-white shadow-md shadow-brand/25 transition active:scale-98 hover:bg-brand/90 disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2 cursor-pointer"
           >
@@ -953,7 +979,11 @@ export function MultiServiceCartPage() {
               </>
             ) : (
               <>
-                <span>Confirm Booking ({cartCount})</span>
+                <span>
+                  {isBelowMinimumBooking
+                    ? `Min ₹${Number(minimumBooking?.minimumAmount || 0).toLocaleString('en-IN')} Required`
+                    : `Confirm Booking (${cartCount})`}
+                </span>
                 <ChevronRight className="h-4 w-4 stroke-[2.5]" />
               </>
             )}

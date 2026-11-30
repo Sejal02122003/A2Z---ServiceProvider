@@ -14,6 +14,7 @@ import {
   computeBookingCharges,
   resolveCategoryGstPercentage,
   getBookingTotalAdminRecovery,
+  evaluateMinimumBookingAmount,
 } from '../utils/chargeCalculator.js'
 import { HTTP_STATUS, sendError, sendSuccess } from '../utils/apiResponse.js'
 import { parseISTDateTime } from '../utils/dateHelper.js'
@@ -165,6 +166,8 @@ export const calculateBill = asyncHandler(async (req, res) => {
       savings: 0,
     }))
 
+    const minimumBooking = evaluateMinimumBookingAmount(totalAmount, settings)
+
     return sendSuccess(res, {
       data: {
         isPackage: true,
@@ -194,6 +197,7 @@ export const calculateBill = asyncHandler(async (req, res) => {
         providerTaxes: charges.providerTaxes,
         userCommissionAmount,
         totalAmount,
+        minimumBooking,
         totalDurationMins: Number(pkg.estimatedDurationMins || 60) * (Number(quantity) || 1),
         formattedDuration: formatDurationHuman(Number(pkg.estimatedDurationMins || 60) * (Number(quantity) || 1)),
         estimatedDurationMins: Number(pkg.estimatedDurationMins || 60) * (Number(quantity) || 1),
@@ -205,6 +209,7 @@ export const calculateBill = asyncHandler(async (req, res) => {
         walletInfo,
         checkout: {
           eligibleOrderAmount: totalAmount,
+          minimumBooking,
           walletBalance: walletInfo?.walletBalance ?? 0,
           walletUsagePercentage: walletInfo?.walletUsagePercentage ?? walletInfo?.percentage ?? 0,
           maxWalletUsage: walletInfo?.maxWalletUsage ?? walletInfo?.maxWalletDiscount ?? 0,
@@ -453,6 +458,8 @@ export const calculateBill = asyncHandler(async (req, res) => {
     }
   }
 
+  const minimumBooking = evaluateMinimumBookingAmount(totalAmount, settings)
+
   return sendSuccess(res, {
     data: {
       originalSubTotal,
@@ -467,6 +474,7 @@ export const calculateBill = asyncHandler(async (req, res) => {
       providerTaxes: charges.providerTaxes,
       userCommissionAmount,
       totalAmount,
+      minimumBooking,
       totalDurationMins,
       formattedDuration: formatDurationHuman(totalDurationMins),
       estimatedDurationMins: totalDurationMins,
@@ -481,6 +489,7 @@ export const calculateBill = asyncHandler(async (req, res) => {
       walletInfo,
       checkout: {
         eligibleOrderAmount: totalAmount,
+        minimumBooking,
         walletBalance: walletInfo?.walletBalance ?? 0,
         walletUsagePercentage: walletInfo?.walletUsagePercentage ?? walletInfo?.percentage ?? 0,
         maxWalletUsage: walletInfo?.maxWalletUsage ?? walletInfo?.maxWalletDiscount ?? 0,
@@ -911,6 +920,20 @@ export const createBooking = asyncHandler(async (req, res) => {
 
   // Customer pays basePrice + platformFee + taxes + userCommissionAmount
   const rawTotalAmount = charges.totalAmount
+
+  // Enforce admin-configured minimum booking amount before processing wallet/booking creation
+  const minimumBookingCheck = evaluateMinimumBookingAmount(rawTotalAmount, settings)
+  if (!minimumBookingCheck.isMet) {
+    return sendError(res, {
+      message: minimumBookingCheck.message,
+      statusCode: HTTP_STATUS.BAD_REQUEST,
+      code: 'MINIMUM_BOOKING_AMOUNT_NOT_MET',
+      data: {
+        minimumBooking: minimumBookingCheck,
+      },
+    })
+  }
+
   let finalPayableAmount = rawTotalAmount
   let walletDiscountData = { applied: false, amount: 0, percentage: 0, eligibleAmount: 0, walletTransactionId: null }
 

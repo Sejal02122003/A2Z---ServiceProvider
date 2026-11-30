@@ -4,12 +4,27 @@ import { useNavigate, useLocation } from 'react-router-dom'
 import { ChevronRight, Trash2 } from 'lucide-react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { useBookingCart } from '../../../context/BookingCartContext.jsx'
+import { getPublicSettings } from '../../../api/adminSettingsApi.js'
 
 export function FloatingCartBar() {
   const navigate = useNavigate()
   const { pathname } = useLocation()
   const { cartCount, cartSubtotal, clearCart } = useBookingCart()
   const [hideCartBar, setHideCartBar] = useState(false)
+  const [minBookingAmount, setMinBookingAmount] = useState(0)
+
+  useEffect(() => {
+    let cancelled = false
+    getPublicSettings()
+      .then((res) => {
+        if (cancelled) return
+        const cfg = res?.data?.minimumBookingAmount
+        const amt = cfg?.isActive && Number(cfg?.amount) > 0 ? Number(cfg.amount) : 0
+        setMinBookingAmount(amt)
+      })
+      .catch(() => {})
+    return () => { cancelled = true }
+  }, [])
 
   useEffect(() => {
     if (typeof window === 'undefined') return
@@ -85,6 +100,14 @@ export function FloatingCartBar() {
           }}
           className="fixed inset-x-3 sm:inset-x-4 z-40 max-w-md mx-auto pointer-events-auto transition-all duration-300"
         >
+          {minBookingAmount > 0 && Number(cartSubtotal || 0) < minBookingAmount && (
+            <div className="mb-1.5 flex items-center justify-between rounded-xl border border-amber-200 bg-amber-50/95 px-3 py-1.5 text-[11px] font-bold text-amber-900 shadow-sm backdrop-blur-md">
+              <span>Minimum booking required: ₹{minBookingAmount.toLocaleString('en-IN')}</span>
+              <span className="font-mono text-rose-700">
+                +₹{Math.ceil(minBookingAmount - Number(cartSubtotal || 0)).toLocaleString('en-IN')} more
+              </span>
+            </div>
+          )}
           <div className="flex items-center justify-between rounded-2xl sm:rounded-3xl bg-white px-4 py-2.5 sm:px-5 sm:py-3 shadow-[0_12px_40px_rgba(0,0,0,0.18),0_4px_12px_rgba(0,0,0,0.08)] border border-slate-200/90 backdrop-blur-md">
             {/* Left: Cart Icon + Item Count */}
             <div className="flex items-center gap-2.5 min-w-0 pr-2">

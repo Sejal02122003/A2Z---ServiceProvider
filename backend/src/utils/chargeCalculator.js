@@ -190,3 +190,66 @@ export function getBookingTotalAdminRecovery(booking) {
     Math.max(0, toCleanNumber(booking.userCommissionAmount, 0))
   )
 }
+
+/**
+ * Normalize minimumBookingAmount configuration from SystemSetting (handles object or legacy number).
+ */
+export function resolveMinimumBookingConfig(settingsDoc) {
+  const s = settingsDoc?.toObject ? settingsDoc.toObject() : (settingsDoc || {})
+  const raw = s.minimumBookingAmount
+
+  if (typeof raw === 'number' || typeof raw === 'string') {
+    const amount = Math.max(0, Math.round(toCleanNumber(raw, 0) * 100) / 100)
+    return {
+      isActive: amount > 0,
+      amount,
+      effectiveMinimum: amount,
+    }
+  }
+
+  const obj = raw && typeof raw === 'object' ? raw : {}
+  const amount = Math.max(0, Math.round(toCleanNumber(obj.amount, 0) * 100) / 100)
+  const isActive = obj.isActive !== undefined ? Boolean(obj.isActive) && amount > 0 : amount > 0
+
+  return {
+    isActive,
+    amount,
+    effectiveMinimum: isActive ? amount : 0,
+  }
+}
+
+/**
+ * Evaluate whether a booking total satisfies the admin-configured minimum booking amount.
+ */
+export function evaluateMinimumBookingAmount(bookingAmount, settingsDoc) {
+  const cfg = resolveMinimumBookingConfig(settingsDoc)
+  const currentAmount = Math.max(0, Math.round(toCleanNumber(bookingAmount, 0) * 100) / 100)
+  const minimumAmount = cfg.effectiveMinimum
+
+  if (!cfg.isActive || minimumAmount <= 0) {
+    return {
+      isActive: false,
+      minimumAmount: 0,
+      configuredAmount: cfg.amount,
+      currentAmount,
+      shortfall: 0,
+      isMet: true,
+      message: '',
+    }
+  }
+
+  const shortfall = Math.max(0, Math.round((minimumAmount - currentAmount) * 100) / 100)
+  const isMet = currentAmount + 1e-6 >= minimumAmount
+
+  return {
+    isActive: true,
+    minimumAmount,
+    configuredAmount: cfg.amount,
+    currentAmount,
+    shortfall: isMet ? 0 : shortfall,
+    isMet,
+    message: isMet
+      ? ''
+      : `Minimum booking amount of ₹${minimumAmount.toLocaleString('en-IN')} is required. Your booking amount is ₹${currentAmount.toLocaleString('en-IN')} — please add ₹${shortfall.toLocaleString('en-IN')} more to proceed.`,
+  }
+}

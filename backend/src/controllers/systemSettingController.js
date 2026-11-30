@@ -3,7 +3,7 @@ import { BookingCancellationSetting } from '../models/BookingCancellationSetting
 import { asyncHandler } from '../utils/asyncHandler.js'
 import { HTTP_STATUS, sendError, sendSuccess } from '../utils/apiResponse.js'
 import { uploadBufferToCloudinary } from '../services/cloudinaryService.js'
-import { resolveChargeConfig } from '../utils/chargeCalculator.js'
+import { resolveChargeConfig, resolveMinimumBookingConfig } from '../utils/chargeCalculator.js'
 
 function formatSettingsResponse(settingsDoc) {
   const plain = settingsDoc?.toObject ? settingsDoc.toObject() : { ...(settingsDoc || {}) }
@@ -14,6 +14,7 @@ function formatSettingsResponse(settingsDoc) {
     gst: normalized.gst,
     gstPercentage: normalized.gst.defaultPercentage,
     commission: normalized.commission,
+    minimumBookingAmount: resolveMinimumBookingConfig(plain),
   }
 }
 
@@ -231,6 +232,42 @@ export const updateWelcomeKitFee = asyncHandler(async (req, res) => {
   settings.welcomeKitFee = Math.round(fee)
   await settings.save()
   return sendSuccess(res, { message: 'Welcome kit fee updated', data: { settings } })
+})
+
+export const updateMinimumBookingAmount = asyncHandler(async (req, res) => {
+  const rawAmount = req.body.amount !== undefined ? req.body.amount : req.body.minimumBookingAmount
+  const rawActive = req.body.isActive
+
+  let settings = await SystemSetting.findOne({ configKey: 'master_config' })
+  if (!settings) settings = new SystemSetting({ configKey: 'master_config' })
+
+  const current = resolveMinimumBookingConfig(settings)
+  const nextAmount = rawAmount !== undefined ? Number(rawAmount) : current.amount
+
+  if (!Number.isFinite(nextAmount) || nextAmount < 0) {
+    return sendError(res, {
+      message: 'Minimum booking amount must be 0 or greater',
+      statusCode: HTTP_STATUS.BAD_REQUEST,
+    })
+  }
+
+  const roundedAmount = Math.round(nextAmount * 100) / 100
+  const nextIsActive =
+    rawActive !== undefined
+      ? Boolean(rawActive) && roundedAmount > 0
+      : roundedAmount > 0
+
+  settings.minimumBookingAmount = {
+    isActive: nextIsActive,
+    amount: roundedAmount,
+  }
+  settings.updatedBy = req.user._id
+  await settings.save()
+
+  return sendSuccess(res, {
+    message: 'Minimum booking amount updated',
+    data: { settings: formatSettingsResponse(settings) },
+  })
 })
 
 export const updateSupportContact = asyncHandler(async (req, res) => {

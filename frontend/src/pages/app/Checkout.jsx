@@ -16,6 +16,7 @@ import { adminSettingsApi, getPublicSettings } from '../../api/adminSettingsApi.
 import { ApiError } from '../../api/http.js'
 import { AppStackScreenHeader } from '../../components/app/AppStackScreenHeader.jsx'
 import { GlassPanel } from '../../components/ui/GlassPanel.jsx'
+import { MinimumBookingAlert } from '../../components/app/booking/MinimumBookingAlert.jsx'
 import { SelectAddressSheet } from '../../components/app/address/SelectAddressSheet.jsx'
 import { useAuth } from '../../hooks/useAuth.js'
 
@@ -82,6 +83,8 @@ export function Checkout() {
   }, [bill, useWallet, walletUsable])
   const [submitting, setSubmitting] = useState(false)
   const [submitError, setSubmitError] = useState('')
+  const minimumBooking = bill?.minimumBooking
+  const isBelowMinimumBooking = Boolean(minimumBooking && minimumBooking.isMet === false)
   const [addressSheetOpen, setAddressSheetOpen] = useState(false)
   const inputRef = useRef(null)
   const mapRef = useRef(null)
@@ -268,6 +271,13 @@ export function Checkout() {
   }, [subcategoryId, packageId])
 
   const handleSubmit = useCallback(async () => {
+    if (isBelowMinimumBooking) {
+      setSubmitError(
+        minimumBooking?.message ||
+          `Minimum booking amount of ₹${Number(minimumBooking?.minimumAmount || 0).toLocaleString('en-IN')} is required.`
+      )
+      return
+    }
     if (isGuest) {
       navigate('/auth', { replace: true, state: { from: location.pathname + location.search } })
       return
@@ -603,6 +613,9 @@ export function Checkout() {
         </label>
       </GlassPanel>
 
+      {/* Minimum Booking Requirement Alert */}
+      <MinimumBookingAlert minimumBooking={minimumBooking} />
+
       {/* Error */}
       {submitError && (
         <motion.p
@@ -618,16 +631,18 @@ export function Checkout() {
       {/* Submit */}
       <button
         type="button"
-        disabled={submitting || billLoading || !bill}
+        disabled={submitting || billLoading || !bill || isBelowMinimumBooking}
         onClick={handleSubmit}
-        className="flex w-full items-center justify-center gap-2 rounded-2xl bg-brand px-6 py-4 text-base font-extrabold text-white shadow-lg shadow-brand/25 transition hover:bg-brand/90 active:scale-[0.98] disabled:opacity-50"
+        className="flex w-full items-center justify-center gap-2 rounded-2xl bg-brand px-6 py-4 text-base font-extrabold text-white shadow-lg shadow-brand/25 transition hover:bg-brand/90 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50"
       >
         {submitting ? (
           <Loader2 className="h-5 w-5 animate-spin" />
         ) : (
           <>
             <ArrowRight className="h-5 w-5" aria-hidden />
-            Confirm Booking
+            {isBelowMinimumBooking
+              ? `Minimum Booking ₹${Number(minimumBooking?.minimumAmount || 0).toLocaleString('en-IN')} Required`
+              : 'Confirm Booking'}
           </>
         )}
       </button>

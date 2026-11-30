@@ -107,6 +107,11 @@ const systemSettingSchema = new mongoose.Schema(
       min: 0,
       default: 50,
     },
+    // Admin-configurable minimum booking order value (0 or isActive=false disables)
+    minimumBookingAmount: {
+      isActive: { type: Boolean, default: false },
+      amount: { type: Number, min: 0, default: 0 },
+    },
     // One-time Welcome Kit fee charged to every new service partner (admin controlled)
     welcomeKitFee: {
       type: Number,

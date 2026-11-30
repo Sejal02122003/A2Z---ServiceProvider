@@ -13,7 +13,7 @@ router.get('/public', async (req, res) => {
   try {
     const { SystemSetting, DEFAULT_SUPPORT_CONTACT } = await import('../models/SystemSetting.js')
     const { sendSuccess } = await import('../utils/apiResponse.js')
-    const { resolveChargeConfig } = await import('../utils/chargeCalculator.js')
+    const { resolveChargeConfig, resolveMinimumBookingConfig } = await import('../utils/chargeCalculator.js')
     let settings = await SystemSetting.findOne({ configKey: 'master_config' })
     const timeSlots = settings?.timeSlots || ['08:00 AM', '10:00 AM', '12:00 PM', '02:00 PM', '04:00 PM', '06:00 PM']
     const freeTrialMessage = settings?.freeTrialMessage || 'Welcome! Enjoy your free trial period.'
@@ -22,6 +22,7 @@ router.get('/public', async (req, res) => {
     const welcomeKitFee = settings?.welcomeKitFee ?? 999
     const supportContact = settings?.supportContact || DEFAULT_SUPPORT_CONTACT
     const chargeConfig = resolveChargeConfig(settings)
+    const minimumBookingAmount = resolveMinimumBookingConfig(settings)
     return sendSuccess(res, {
       data: {
         timeSlots,
@@ -34,6 +35,7 @@ router.get('/public', async (req, res) => {
         gst: chargeConfig.gst,
         gstPercentage: chargeConfig.gst.defaultPercentage,
         commission: chargeConfig.commission,
+        minimumBookingAmount,
       },
     })
   } catch (e) {
@@ -153,6 +155,17 @@ router.patch(
   ],
   validateRequest,
   settings.updateWelcomeKitFee,
+)
+
+router.patch(
+  '/minimum-booking-amount',
+  [
+    body('amount').optional().isNumeric().withMessage('Minimum booking amount must be numeric'),
+    body('minimumBookingAmount').optional().isNumeric().withMessage('Minimum booking amount must be numeric'),
+    body('isActive').optional().isBoolean().withMessage('isActive must be a boolean'),
+  ],
+  validateRequest,
+  settings.updateMinimumBookingAmount,
 )
 
 // Spaces, dashes and brackets are allowed while typing; short codes like 112 are valid for calls

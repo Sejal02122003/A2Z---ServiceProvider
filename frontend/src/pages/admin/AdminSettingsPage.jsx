@@ -193,6 +193,10 @@ export function AdminSettingsPage() {
   // Welcome Kit fee (one price for every new service partner)
   const [welcomeKitFee, setWelcomeKitFee] = useState('')
 
+  // Minimum Booking Amount
+  const [minBookingActive, setMinBookingActive] = useState(false)
+  const [minBookingAmount, setMinBookingAmount] = useState('0')
+
   // Support & emergency contact details shown in the app
   const [supportContact, setSupportContact] = useState({
     supportPhone: '',
@@ -284,6 +288,16 @@ export function AdminSettingsPage() {
         setWelcomeKitFee(String(s.welcomeKitFee ?? 999))
         if (s.cancellationPenalty != null) {
           setCancellationPenalty(String(s.cancellationPenalty))
+        }
+
+        // Minimum Booking Amount
+        if (s.minimumBookingAmount && typeof s.minimumBookingAmount === 'object') {
+          setMinBookingActive(Boolean(s.minimumBookingAmount.isActive))
+          setMinBookingAmount(String(s.minimumBookingAmount.amount ?? 0))
+        } else if (s.minimumBookingAmount != null) {
+          const legacyAmt = Number(s.minimumBookingAmount) || 0
+          setMinBookingActive(legacyAmt > 0)
+          setMinBookingAmount(String(legacyAmt))
         }
 
         // Simulated Opportunities
@@ -1156,6 +1170,109 @@ export function AdminSettingsPage() {
             })}
           >
             Save Discount
+          </AppPrimaryButton>
+        </SettingsSection>
+
+        {/* Minimum Booking Amount */}
+        <SettingsSection
+          icon={IndianRupee}
+          title="Minimum Booking Amount"
+          description="Set a minimum order total required for customers to place any booking"
+          accent="rose-600"
+        >
+          <div className="flex items-center justify-between gap-3 rounded-xl border border-slate-200/80 bg-slate-50/70 p-3.5">
+            <div className="min-w-0 cursor-pointer" onClick={() => setMinBookingActive((v) => !v)}>
+              <div className="flex items-center gap-2">
+                <p className="text-sm font-bold text-slate-800">Enforce Minimum Booking Amount</p>
+                <span
+                  className={`rounded-full px-2 py-0.5 text-[10px] font-black uppercase ${
+                    minBookingActive && Number(minBookingAmount) > 0
+                      ? 'bg-emerald-100 text-emerald-700'
+                      : 'bg-slate-200 text-slate-600'
+                  }`}
+                >
+                  {minBookingActive && Number(minBookingAmount) > 0
+                    ? `Active: ₹${Number(minBookingAmount).toLocaleString('en-IN')}`
+                    : 'Off'}
+                </span>
+              </div>
+              <p className="mt-0.5 text-[11px] text-slate-500">
+                When ON, bookings totaling below this amount are blocked with a clear notice to the customer.
+              </p>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={minBookingActive}
+              onClick={() => setMinBookingActive((v) => !v)}
+              className={`relative inline-flex h-6 w-11 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-brand focus:ring-offset-2 ${minBookingActive ? 'bg-brand' : 'bg-slate-200'}`}
+            >
+              <span
+                aria-hidden="true"
+                className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out ${minBookingActive ? 'translate-x-5' : 'translate-x-0'}`}
+              />
+            </button>
+          </div>
+
+          <div>
+            <label className={labelClass} htmlFor="min-booking-amount-input">
+              Fixed Minimum Booking Amount (₹)
+            </label>
+            <div className="relative mt-1.5">
+              <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3.5 font-bold text-slate-400">
+                ₹
+              </div>
+              <input
+                id="min-booking-amount-input"
+                className={inputClass + ' pl-8 font-mono font-bold'}
+                type="number"
+                min={0}
+                step={1}
+                placeholder="e.g. 299 (0 to disable)"
+                value={minBookingAmount}
+                onChange={(e) => setMinBookingAmount(e.target.value)}
+              />
+            </div>
+            <div className="mt-2 flex flex-wrap gap-1.5">
+              {[0, 99, 199, 299, 499, 999].map((preset) => (
+                <button
+                  key={preset}
+                  type="button"
+                  onClick={() => {
+                    setMinBookingAmount(String(preset))
+                    setMinBookingActive(preset > 0)
+                  }}
+                  className={`rounded-lg border px-2.5 py-1 text-xs font-bold transition ${
+                    Number(minBookingAmount) === preset && (preset === 0 ? !minBookingActive : minBookingActive)
+                      ? 'border-brand bg-brand text-white'
+                      : 'border-slate-200 bg-white text-slate-600 hover:border-brand/40'
+                  }`}
+                >
+                  {preset === 0 ? 'Off (₹0)' : `₹${preset}`}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <AppPrimaryButton
+            type="button"
+            loading={saving === 'Minimum Booking Amount'}
+            onClick={() => {
+              const numAmt = Math.max(0, Number(minBookingAmount) || 0)
+              if (minBookingActive && numAmt <= 0) {
+                showToast('Enter a minimum booking amount greater than ₹0 or turn the toggle OFF', 'error')
+                return
+              }
+              const nextActive = minBookingActive && numAmt > 0
+              setMinBookingAmount(String(numAmt))
+              setMinBookingActive(nextActive)
+              handleSave('Minimum Booking Amount', adminSettingsApi.updateMinimumBookingAmount, {
+                amount: numAmt,
+                isActive: nextActive,
+              })
+            }}
+          >
+            Save Minimum Booking Amount
           </AppPrimaryButton>
         </SettingsSection>
 

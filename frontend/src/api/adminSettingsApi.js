@@ -30,6 +30,13 @@ export const adminSettingsApi = {
     })
   },
 
+  updateMinimumBookingAmount: (payload) => {
+    return apiRequest('/admin/settings/minimum-booking-amount', {
+      method: 'PATCH',
+      body: payload,
+    })
+  },
+
   updateLabourCashLimit: (payload) => {
     return apiRequest('/admin/settings/labour-cash-limit', {
       method: 'PATCH',

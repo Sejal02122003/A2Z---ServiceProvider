@@ -28,6 +28,7 @@ import { AppButton } from '../../../components/app-ui/buttons/AppButton.jsx'
 import { AppTextInput } from '../../../components/app-ui/inputs/AppTextInput.jsx'
 import { AppSearchableSelect } from '../../../components/app-ui/inputs/AppSearchableSelect.jsx'
 import { GlassPanel } from '../../../components/ui/GlassPanel.jsx'
+import { MinimumBookingAlert } from '../../../components/app/booking/MinimumBookingAlert.jsx'
 import { fetchLabourCategoriesGrouped } from '../../../api/labourCategoriesApi.js'
 import { bookingsApi } from '../../../api/bookingsApi.js'
 import { paymentsApi } from '../../../api/paymentsApi.js'
@@ -1108,6 +1109,8 @@ export function IndividualBookingFlowPage() {
   const walletPct = Number(calculatedBill?.walletInfo?.percentage || 0)
   const walletActive = Boolean(useWallet && walletUsable > 0)
   const walletCoversBill = walletActive && walletUsable >= Number(calculatedBill?.totalAmount || 0)
+  const minimumBooking = calculatedBill?.minimumBooking
+  const isBelowMinimumBooking = Boolean(minimumBooking && minimumBooking.isMet === false)
 
   // If the bill changes so the wallet can no longer be used, switch the wallet toggle off
   useEffect(() => {
@@ -1139,6 +1142,13 @@ export function IndividualBookingFlowPage() {
 
   const confirmBooking = async () => {
     if (!validateDetails()) return
+    if (isBelowMinimumBooking) {
+      setFormError(
+        minimumBooking?.message ||
+          `Minimum booking amount of ₹${Number(minimumBooking?.minimumAmount || 0).toLocaleString('en-IN')} is required.`
+      )
+      return
+    }
     if (!realUser) {
       navigate('/auth', { replace: true, state: { from: location.pathname + location.search } })
       return
@@ -1206,7 +1216,10 @@ export function IndividualBookingFlowPage() {
         err.data?.isRestricted ||
         String(err.message || '').toLowerCase().includes('restrict')
 
-      if (isRestricted) {
+      if (err?.code === 'MINIMUM_BOOKING_AMOUNT_NOT_MET' && err?.data?.minimumBooking) {
+        setCalculatedBill((prev) => (prev ? { ...prev, minimumBooking: err.data.minimumBooking } : prev))
+        setFormError(err.message)
+      } else if (isRestricted) {
         setRestrictionError({
           message: err.message || 'Your account is currently restricted from creating new bookings.',
           restrictedUntil: err.data?.restrictedUntil,
@@ -3049,14 +3062,31 @@ export function IndividualBookingFlowPage() {
                 })()}
               </div>
 
+              <MinimumBookingAlert
+                minimumBooking={minimumBooking}
+                actionLabel={draft.isPackage ? 'Explore Packages' : 'Adjust Details / Duration'}
+                onAction={() => {
+                  if (draft.isPackage) {
+                    navigate('/user/packages')
+                  } else {
+                    setCalculatedBill(null)
+                    goStep('details')
+                  }
+                }}
+              />
+
               <BookingCancellationInfo bookingType={draft.bookingType} />
 
               <div className="flex gap-2">
                 <button type="button" className="lc-booking-btn-secondary flex-1" onClick={() => { setCalculatedBill(null); goStep('details'); }}>
                   Edit details
                 </button>
-                <BookingPrimaryButton type="button" className="flex-1" onClick={confirmBooking} disabled={isCreating}>
-                  {isCreating ? 'Sending req...' : 'Send req'}
+                <BookingPrimaryButton type="button" className="flex-1" onClick={confirmBooking} disabled={isCreating || isBelowMinimumBooking}>
+                  {isCreating
+                    ? 'Sending req...'
+                    : isBelowMinimumBooking
+                      ? `Min ₹${Number(minimumBooking?.minimumAmount || 0).toLocaleString('en-IN')} Required`
+                      : 'Send req'}
                   <CheckCircle2 className="h-4 w-4" aria-hidden />
                 </BookingPrimaryButton>
               </div>
