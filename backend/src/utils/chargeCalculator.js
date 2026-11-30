@@ -253,3 +253,24 @@ export function evaluateMinimumBookingAmount(bookingAmount, settingsDoc) {
       : `Minimum booking amount of ₹${minimumAmount.toLocaleString('en-IN')} is required. Your booking amount is ₹${currentAmount.toLocaleString('en-IN')} — please add ₹${shortfall.toLocaleString('en-IN')} more to proceed.`,
   }
 }
+
+/**
+ * Normalize specialOffer first-N-orders limit config from SystemSetting.
+ * Default: { isActive: true, maxEligibleOrders: 3 } (applies special offers to customer's first 3 orders).
+ */
+export function resolveSpecialOfferConfig(settingsDoc) {
+  const s = settingsDoc?.toObject ? settingsDoc.toObject() : (settingsDoc || {})
+  const raw = s.specialOffer && typeof s.specialOffer === 'object' ? s.specialOffer : {}
+
+  const isActive = raw.isActive !== undefined ? Boolean(raw.isActive) : true
+  const parsedCount =
+    raw.maxEligibleOrders !== undefined && raw.maxEligibleOrders !== null
+      ? Math.max(0, Math.floor(toCleanNumber(raw.maxEligibleOrders, 3)))
+      : 3
+
+  return {
+    isActive,
+    maxEligibleOrders: parsedCount,
+    effectiveMaxOrders: isActive ? parsedCount : null,
+  }
+}

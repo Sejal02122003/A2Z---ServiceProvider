@@ -3,7 +3,7 @@ import { BookingCancellationSetting } from '../models/BookingCancellationSetting
 import { asyncHandler } from '../utils/asyncHandler.js'
 import { HTTP_STATUS, sendError, sendSuccess } from '../utils/apiResponse.js'
 import { uploadBufferToCloudinary } from '../services/cloudinaryService.js'
-import { resolveChargeConfig, resolveMinimumBookingConfig } from '../utils/chargeCalculator.js'
+import { resolveChargeConfig, resolveMinimumBookingConfig, resolveSpecialOfferConfig } from '../utils/chargeCalculator.js'
 
 function formatSettingsResponse(settingsDoc) {
   const plain = settingsDoc?.toObject ? settingsDoc.toObject() : { ...(settingsDoc || {}) }
@@ -15,6 +15,7 @@ function formatSettingsResponse(settingsDoc) {
     gstPercentage: normalized.gst.defaultPercentage,
     commission: normalized.commission,
     minimumBookingAmount: resolveMinimumBookingConfig(plain),
+    specialOffer: resolveSpecialOfferConfig(plain),
   }
 }
 
@@ -266,6 +267,38 @@ export const updateMinimumBookingAmount = asyncHandler(async (req, res) => {
 
   return sendSuccess(res, {
     message: 'Minimum booking amount updated',
+    data: { settings: formatSettingsResponse(settings) },
+  })
+})
+
+export const updateSpecialOfferSettings = asyncHandler(async (req, res) => {
+  const { isActive, maxEligibleOrders } = req.body
+
+  let settings = await SystemSetting.findOne({ configKey: 'master_config' })
+  if (!settings) settings = new SystemSetting({ configKey: 'master_config' })
+
+  const current = resolveSpecialOfferConfig(settings)
+  const nextMaxOrders =
+    maxEligibleOrders !== undefined ? Number(maxEligibleOrders) : current.maxEligibleOrders
+
+  if (!Number.isFinite(nextMaxOrders) || nextMaxOrders < 0) {
+    return sendError(res, {
+      message: 'Eligible orders count must be 0 or greater',
+      statusCode: HTTP_STATUS.BAD_REQUEST,
+    })
+  }
+
+  const nextIsActive = isActive !== undefined ? Boolean(isActive) : current.isActive
+
+  settings.specialOffer = {
+    isActive: nextIsActive,
+    maxEligibleOrders: Math.floor(nextMaxOrders),
+  }
+  settings.updatedBy = req.user._id
+  await settings.save()
+
+  return sendSuccess(res, {
+    message: 'Special offer eligibility settings updated',
     data: { settings: formatSettingsResponse(settings) },
   })
 })

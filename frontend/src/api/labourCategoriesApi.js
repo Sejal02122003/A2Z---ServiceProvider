@@ -7,5 +7,5 @@ export function fetchLabourCategoriesGrouped(lat, lng, city, address) {
   if (city) params.append('city', city)
   if (address) params.append('address', address)
   const qs = params.toString()
-  return apiRequest(`/labour-categories/grouped${qs ? '?' + qs : ''}`, { skipAuth: true })
+  return apiRequest(`/labour-categories/grouped${qs ? '?' + qs : ''}`)
 }

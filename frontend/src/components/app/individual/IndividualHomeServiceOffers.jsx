@@ -8,10 +8,11 @@ import { ServiceOfferBadge } from '../services/ServiceOfferBadge.jsx'
  * Promotional Service Offers Carousel on User Home Screen.
  * Displays all services that have active discounts and deals.
  */
-export function IndividualHomeServiceOffers({ tradeGroups, loading, onSelectService }) {
+export function IndividualHomeServiceOffers({ tradeGroups, loading, specialOffer = null, onSelectService }) {
   // Extract all services across groups & categories that have active offers
   const offeredServices = useMemo(() => {
     if (!tradeGroups || !Array.isArray(tradeGroups)) return []
+    if (specialOffer && specialOffer.isEligible === false) return []
     const list = []
 
     for (const group of tradeGroups) {
@@ -32,7 +33,7 @@ export function IndividualHomeServiceOffers({ tradeGroups, loading, onSelectServ
 
     // Sort by highest percentage or savings
     return list.sort((a, b) => (b.offer.discountValue || 0) - (a.offer.discountValue || 0)).slice(0, 10)
-  }, [tradeGroups])
+  }, [tradeGroups, specialOffer])
 
   if (loading || offeredServices.length === 0) return null
 
@@ -40,14 +41,21 @@ export function IndividualHomeServiceOffers({ tradeGroups, loading, onSelectServ
     <section className="space-y-3" aria-label="Exclusive Service Offers">
       <div className="lc-home-section-head items-end">
         <div className="min-w-0">
-          <div className="flex items-center gap-1.5">
+          <div className="flex flex-wrap items-center gap-1.5">
             <span className="flex h-5 w-5 items-center justify-center rounded-md bg-amber-500/15 text-amber-600">
               <Flame className="h-3.5 w-3.5 fill-amber-500 text-amber-500" />
             </span>
             <h3 className="text-base font-extrabold text-slate-900 tracking-tight">Special Offers & Deals</h3>
+            {specialOffer?.isLimitEnabled && specialOffer?.isEligible && (
+              <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-extrabold text-amber-900 border border-amber-200/80">
+                First {specialOffer.maxEligibleOrders} orders • {specialOffer.remainingOfferOrders} left
+              </span>
+            )}
           </div>
           <p className="mt-0.5 text-xs font-medium text-slate-500">
-            Limited time discounted prices on top services
+            {specialOffer?.isLimitEnabled
+              ? `Valid on your first ${specialOffer.maxEligibleOrders} order${specialOffer.maxEligibleOrders === 1 ? '' : 's'} — Order ${specialOffer.currentOrderNumber} of ${specialOffer.maxEligibleOrders}`
+              : 'Limited time discounted prices on top services'}
           </p>
         </div>
       </div>

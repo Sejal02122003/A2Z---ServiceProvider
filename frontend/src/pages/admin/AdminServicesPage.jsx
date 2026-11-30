@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState, useMemo } from 'react'
 import { Link } from 'react-router-dom'
 import { motion, useReducedMotion } from 'framer-motion'
-import { Plus, Search, RefreshCw, Edit2, Trash2, Wrench, Eye, X, AlertTriangle, Package } from 'lucide-react'
+import { Plus, Search, RefreshCw, Edit2, Trash2, Wrench, Eye, X, AlertTriangle, Package, Flame } from 'lucide-react'
 
 import {
   fetchAdminLabourCategoryTree,
@@ -10,6 +10,7 @@ import {
   deleteAdminLabourService,
   getAdminLabourServiceById,
 } from '../../api/adminLabourCategoriesApi.js'
+import { adminSettingsApi } from '../../api/adminSettingsApi.js'
 import { adminZonesApi } from '../../api/adminZonesApi.js'
 import { ApiError } from '../../api/http.js'
 import { GlassPanel } from '../../components/ui/GlassPanel.jsx'
@@ -1669,15 +1670,31 @@ export function AdminServicesPage() {
   const [viewService, setViewService] = useState(null)
   const [deleteService, setDeleteService] = useState(null)
   const [activeZones, setActiveZones] = useState([])
+  const [specialOfferRule, setSpecialOfferRule] = useState({ isActive: true, maxEligibleOrders: 3 })
+  const [editRuleOpen, setEditRuleOpen] = useState(false)
+  const [ruleIsActive, setRuleIsActive] = useState(true)
+  const [ruleMaxOrders, setRuleMaxOrders] = useState('3')
+  const [savingRule, setSavingRule] = useState(false)
 
   const load = useCallback(async () => {
     setLoading(true)
     setError('')
     try {
-      const [treeRes, zonesRes] = await Promise.all([
+      const [treeRes, zonesRes, settingsRes] = await Promise.all([
         fetchAdminLabourCategoryTree(),
-        adminZonesApi.getActiveZones().catch(() => ({ data: { zones: [] } }))
+        adminZonesApi.getActiveZones().catch(() => ({ data: { zones: [] } })),
+        adminSettingsApi.getSettings().catch(() => null),
       ])
+
+      const so = settingsRes?.data?.settings?.specialOffer
+      if (so) {
+        setSpecialOfferRule({
+          isActive: so.isActive !== false,
+          maxEligibleOrders: Number(so.maxEligibleOrders ?? 3),
+        })
+        setRuleIsActive(so.isActive !== false)
+        setRuleMaxOrders(String(so.maxEligibleOrders ?? 3))
+      }
       
       const fetchedCategories = treeRes.data?.categories || []
       setActiveZones(zonesRes.data?.zones || [])
@@ -1841,6 +1858,156 @@ export function AdminServicesPage() {
           <p className="mt-2 text-3xl font-black text-brand">{subcategories.length}</p>
         </GlassPanel>
       </div>
+
+      {/* Special Offer First-N-Orders Rule Banner (Editable directly from Admin Services) */}
+      <GlassPanel className="p-4 border border-amber-200/80 bg-gradient-to-r from-amber-50/70 via-white to-white">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-start gap-3">
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-500/15 text-amber-600">
+              <Flame className="h-5 w-5" />
+            </span>
+            <div>
+              <div className="flex flex-wrap items-center gap-2">
+                <h3 className="text-sm font-extrabold text-slate-900">Special Offer Order Limit</h3>
+                <span
+                  className={`rounded-full px-2.5 py-0.5 text-[10px] font-black uppercase ${
+                    specialOfferRule.isActive
+                      ? specialOfferRule.maxEligibleOrders === 0
+                        ? 'bg-rose-100 text-rose-700'
+                        : 'bg-amber-100 text-amber-800'
+                      : 'bg-emerald-100 text-emerald-700'
+                  }`}
+                >
+                  {specialOfferRule.isActive
+                    ? specialOfferRule.maxEligibleOrders === 0
+                      ? 'Paused (0 Orders)'
+                      : `First ${specialOfferRule.maxEligibleOrders} Orders Only`
+                    : 'Unlimited Orders'}
+                </span>
+              </div>
+              <p className="mt-0.5 text-xs text-slate-600">
+                {specialOfferRule.isActive
+                  ? `Service discounts & special offers apply only to a customer's first ${specialOfferRule.maxEligibleOrders} order${specialOfferRule.maxEligibleOrders === 1 ? '' : 's'}.`
+                  : 'Order limit is currently OFF — special service offers apply on all orders.'}
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              setRuleIsActive(specialOfferRule.isActive)
+              setRuleMaxOrders(String(specialOfferRule.maxEligibleOrders))
+              setEditRuleOpen(true)
+            }}
+            className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-amber-300 bg-white px-3.5 py-2 text-xs font-extrabold text-amber-900 shadow-2xs transition hover:bg-amber-50"
+          >
+            <Edit2 className="h-3.5 w-3.5" />
+            Edit Order Limit
+          </button>
+        </div>
+
+        {editRuleOpen && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/45 p-4 backdrop-blur-sm">
+            <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl space-y-4">
+              <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+                <div>
+                  <h4 className="text-base font-extrabold text-slate-900">Edit Special Offer Eligibility</h4>
+                  <p className="text-xs text-slate-500">Control how many initial orders of each customer receive special offers</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setEditRuleOpen(false)}
+                  className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+
+              <div className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50 p-3">
+                <div className="cursor-pointer" onClick={() => setRuleIsActive((v) => !v)}>
+                  <p className="text-sm font-bold text-slate-800">Restrict to First N Orders</p>
+                  <p className="text-[11px] text-slate-500">Turn off to allow special offers on all orders</p>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={ruleIsActive}
+                  onClick={() => setRuleIsActive((v) => !v)}
+                  className={`relative inline-flex h-6 w-11 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors ${ruleIsActive ? 'bg-brand' : 'bg-slate-300'}`}
+                >
+                  <span className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow transition ${ruleIsActive ? 'translate-x-5' : 'translate-x-0'}`} />
+                </button>
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-bold uppercase text-slate-500 mb-1">
+                  Number of Eligible First Orders
+                </label>
+                <input
+                  type="number"
+                  min="0"
+                  step="1"
+                  value={ruleMaxOrders}
+                  onChange={(e) => setRuleMaxOrders(e.target.value)}
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm font-bold text-slate-900 outline-none focus:ring-2 focus:ring-brand/35"
+                />
+                <div className="mt-2 flex flex-wrap gap-1.5">
+                  {[1, 2, 3, 5, 10].map((preset) => (
+                    <button
+                      key={preset}
+                      type="button"
+                      onClick={() => {
+                        setRuleMaxOrders(String(preset))
+                        setRuleIsActive(true)
+                      }}
+                      className={`rounded-lg border px-2.5 py-1 text-xs font-bold transition ${
+                        ruleIsActive && Number(ruleMaxOrders) === preset
+                          ? 'border-brand bg-brand text-white'
+                          : 'border-slate-200 bg-white text-slate-600 hover:border-brand/40'
+                      }`}
+                    >
+                      First {preset}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="flex justify-end gap-2 border-t border-slate-100 pt-3">
+                <button
+                  type="button"
+                  onClick={() => setEditRuleOpen(false)}
+                  className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-bold text-slate-600 hover:bg-slate-50"
+                >
+                  Cancel
+                </button>
+                <AppPrimaryButton
+                  type="button"
+                  loading={savingRule}
+                  className="!w-auto px-4"
+                  onClick={async () => {
+                    const num = Math.max(0, Math.floor(Number(ruleMaxOrders) || 0))
+                    setSavingRule(true)
+                    try {
+                      await adminSettingsApi.updateSpecialOfferSettings({
+                        isActive: ruleIsActive,
+                        maxEligibleOrders: num,
+                      })
+                      setSpecialOfferRule({ isActive: ruleIsActive, maxEligibleOrders: num })
+                      setEditRuleOpen(false)
+                    } catch (err) {
+                      setError(err instanceof ApiError ? err.message : 'Failed to update special offer order limit')
+                    } finally {
+                      setSavingRule(false)
+                    }
+                  }}
+                >
+                  Save Limit
+                </AppPrimaryButton>
+              </div>
+            </div>
+          </div>
+        )}
+      </GlassPanel>
 
 
       <GlassPanel className="relative z-20 p-4 md:p-5 space-y-3">

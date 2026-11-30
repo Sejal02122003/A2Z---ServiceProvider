@@ -2999,6 +2999,17 @@ export function IndividualBookingFlowPage() {
                       🎉 Total savings on this booking: {formatInr(calculatedBill.totalSavings || calculatedBill.serviceDiscount || 0)}!
                     </div>
                   )}
+                  {calculatedBill.specialOffer?.isLimitEnabled && !calculatedBill.isPackage && (
+                    <div
+                      className={`mt-2 rounded-xl border px-3 py-2 text-[11px] font-semibold ${
+                        calculatedBill.specialOffer.isEligible
+                          ? 'border-amber-200 bg-amber-50/90 text-amber-900'
+                          : 'border-slate-200 bg-slate-50 text-slate-600'
+                      }`}
+                    >
+                      {calculatedBill.specialOffer.message}
+                    </div>
+                  )}
                 </div>
               </div>
 

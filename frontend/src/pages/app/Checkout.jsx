@@ -493,6 +493,17 @@ export function Checkout() {
                 🎉 Total savings on this booking: {formatInr(bill.totalSavings || bill.serviceDiscount || 0)}!
               </div>
             )}
+            {bill.specialOffer?.isLimitEnabled && (
+              <div
+                className={`mt-2 rounded-xl border px-3 py-2 text-[11px] font-semibold ${
+                  bill.specialOffer.isEligible
+                    ? 'border-amber-200 bg-amber-50/90 text-amber-900'
+                    : 'border-slate-200 bg-slate-50 text-slate-600'
+                }`}
+              >
+                {bill.specialOffer.message}
+              </div>
+            )}
           </div>
         ) : null}
       </GlassPanel>

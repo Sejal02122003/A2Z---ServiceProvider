@@ -49,7 +49,10 @@ export const listGrouped = asyncHandler(async (req, res) => {
     ]
   }
   
-  const services = await import('../models/LabourService.js').then(m => m.LabourService.find(serviceFilter).sort({ sortOrder: 1, name: 1 }).lean())
+  const rawServices = await import('../models/LabourService.js').then(m => m.LabourService.find(serviceFilter).sort({ sortOrder: 1, name: 1 }).lean())
+  const { getSpecialOfferEligibilityForUser, applySpecialOfferEligibilityToServices } = await import('../services/specialOfferService.js')
+  const specialOfferEligibility = await getSpecialOfferEligibilityForUser(req.user?._id)
+  const services = applySpecialOfferEligibilityToServices(rawServices, specialOfferEligibility)
 
   const servicesBySubcat = new Map()
   for (const s of services) {
@@ -112,6 +115,7 @@ export const listGrouped = asyncHandler(async (req, res) => {
     meta: {
       profileKind: LABOUR_GROUP_KIND.PROFILE,
       tradeKind: LABOUR_GROUP_KIND.TRADE,
+      specialOffer: specialOfferEligibility,
     },
   }
 

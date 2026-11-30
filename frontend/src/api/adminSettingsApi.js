@@ -37,6 +37,13 @@ export const adminSettingsApi = {
     })
   },
 
+  updateSpecialOfferSettings: (payload) => {
+    return apiRequest('/admin/settings/special-offer', {
+      method: 'PATCH',
+      body: payload,
+    })
+  },
+
   updateLabourCashLimit: (payload) => {
     return apiRequest('/admin/settings/labour-cash-limit', {
       method: 'PATCH',

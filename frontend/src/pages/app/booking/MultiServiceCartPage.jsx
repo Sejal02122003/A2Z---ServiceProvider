@@ -480,7 +480,19 @@ export function MultiServiceCartPage() {
           </div>
 
           <div className="space-y-2.5">
-            {cartItems.map((item) => (
+            {cartItems.map((item) => {
+              const serverLine = billData?.breakdown?.find(
+                (b) =>
+                  String(b.serviceId) === String(item.serviceId) &&
+                  String(b.subServiceId || '') === String(item.subServiceId || '')
+              )
+              const lineFinalPrice = serverLine ? serverLine.subTotal : item.price * (item.quantity || 1)
+              const lineOrigPrice = serverLine
+                ? (serverLine.originalHourlyRate || serverLine.hourlyRate) * (serverLine.hours || item.hours || 1) * (serverLine.quantity || item.quantity || 1)
+                : item.originalPrice * (item.quantity || 1)
+              const showLineBadge = Boolean(item.offerBadge) && (!billData?.specialOffer || billData.specialOffer.isEligible)
+
+              return (
               <div
                 key={item.id}
                 className="bg-white rounded-2xl border border-slate-200/80 p-3.5 shadow-xs transition hover:border-slate-300"
@@ -508,7 +520,7 @@ export function MultiServiceCartPage() {
                       <h3 className="text-sm font-bold text-slate-900 leading-snug break-words">
                         {item.displayName || item.serviceName}
                       </h3>
-                      {item.offerBadge && (
+                      {showLineBadge && (
                         <span className="text-[9px] font-extrabold bg-amber-100 text-amber-800 px-1.5 py-0.5 rounded-md border border-amber-200">
                           {item.offerBadge}
                         </span>
@@ -540,11 +552,11 @@ export function MultiServiceCartPage() {
                     <div className="mt-2.5 flex items-center justify-between border-t border-slate-100 pt-2">
                       <div className="flex items-baseline gap-1.5">
                         <span className="font-mono text-sm font-black text-blue-600">
-                          ₹{(item.price * (item.quantity || 1)).toLocaleString('en-IN')}
+                          ₹{Math.round(lineFinalPrice).toLocaleString('en-IN')}
                         </span>
-                        {item.originalPrice > item.price && (
+                        {lineOrigPrice > lineFinalPrice && (
                           <span className="text-[11px] font-medium text-slate-400 line-through">
-                            ₹{(item.originalPrice * (item.quantity || 1)).toLocaleString('en-IN')}
+                            ₹{Math.round(lineOrigPrice).toLocaleString('en-IN')}
                           </span>
                         )}
                       </div>
@@ -585,7 +597,8 @@ export function MultiServiceCartPage() {
                   </div>
                 </div>
               </div>
-            ))}
+              )
+            })}
           </div>
         </section>
 
@@ -918,6 +931,17 @@ export function MultiServiceCartPage() {
                 ₹{Math.round(totalAmount).toLocaleString('en-IN')}
               </span>
             </div>
+            {billData?.specialOffer?.isLimitEnabled && (
+              <div
+                className={`mt-2 rounded-xl border px-3 py-2 text-[11px] font-semibold ${
+                  billData.specialOffer.isEligible
+                    ? 'border-amber-200 bg-amber-50/90 text-amber-900'
+                    : 'border-slate-200 bg-slate-50 text-slate-600'
+                }`}
+              >
+                {billData.specialOffer.message}
+              </div>
+            )}
           </div>
         </section>
 

@@ -27,6 +27,7 @@ import {
 import { getMultipleLaboursStats } from '../services/labourStatsService.js'
 import { queueReferralCheck } from '../services/referralService.js'
 import { providerIdsOf } from '../utils/referralRules.js'
+import { getSpecialOfferEligibilityForUser } from '../services/specialOfferService.js'
 
 /** How this user relates to the booking: 'PROVIDER' (doing the job), 'ADMIN' or 'CUSTOMER' */
 function bookingActorRole(booking, user) {
@@ -65,6 +66,8 @@ export const calculateBill = asyncHandler(async (req, res) => {
   if (!settings) {
     settings = await SystemSetting.create({ configKey: 'master_config' })
   }
+
+  const specialOfferEligibility = await getSpecialOfferEligibilityForUser(req.user?._id, settings)
 
   // ----------------------------------------------------
   // CASE 1: Predefined Service Package Pricing
@@ -198,6 +201,7 @@ export const calculateBill = asyncHandler(async (req, res) => {
         userCommissionAmount,
         totalAmount,
         minimumBooking,
+        specialOffer: specialOfferEligibility,
         totalDurationMins: Number(pkg.estimatedDurationMins || 60) * (Number(quantity) || 1),
         formattedDuration: formatDurationHuman(Number(pkg.estimatedDurationMins || 60) * (Number(quantity) || 1)),
         estimatedDurationMins: Number(pkg.estimatedDurationMins || 60) * (Number(quantity) || 1),
@@ -243,11 +247,15 @@ export const calculateBill = asyncHandler(async (req, res) => {
           const subPrice = Number(foundSub.price) || 0
           const subOrigPrice = Number(foundSub.originalPrice) || 0
           if (subOrigPrice > subPrice && subPrice > 0) {
-            originalHourlyRate = subOrigPrice
-            hourlyRate = subPrice
-            hasExplicitSubDiscount = true
-            discountValue = Math.round(((subOrigPrice - subPrice) / subOrigPrice) * 100)
-            discountType = 'PERCENTAGE'
+            if (specialOfferEligibility.isEligible) {
+              originalHourlyRate = subOrigPrice
+              hourlyRate = subPrice
+              hasExplicitSubDiscount = true
+              discountValue = Math.round(((subOrigPrice - subPrice) / subOrigPrice) * 100)
+              discountType = 'PERCENTAGE'
+            } else {
+              originalHourlyRate = subOrigPrice
+            }
           } else if (subPrice > 0) {
             originalHourlyRate = subPrice
           } else {
@@ -263,9 +271,9 @@ export const calculateBill = asyncHandler(async (req, res) => {
       }
       if (!hasExplicitSubDiscount) {
         discountType = service.discountType || 'PERCENTAGE'
-        discountValue = Number(service.discountValue || 0)
+        discountValue = specialOfferEligibility.isEligible ? Number(service.discountValue || 0) : 0
       }
-      offerBadge = service.offerBadge || ''
+      offerBadge = specialOfferEligibility.isEligible ? (service.offerBadge || '') : ''
       const sub = await LabourSubcategory.findById(service.subcategoryId)
       if (sub) categoryId = sub.categoryId
       if (matchedZone && service.zones && service.zones.length > 0 && !ssId) {
@@ -475,6 +483,7 @@ export const calculateBill = asyncHandler(async (req, res) => {
       userCommissionAmount,
       totalAmount,
       minimumBooking,
+      specialOffer: specialOfferEligibility,
       totalDurationMins,
       formattedDuration: formatDurationHuman(totalDurationMins),
       estimatedDurationMins: totalDurationMins,
@@ -575,6 +584,11 @@ export const createBooking = asyncHandler(async (req, res) => {
   }
 
   let settings = await SystemSetting.findOne({ configKey: 'master_config' })
+  if (!settings) {
+    settings = await SystemSetting.create({ configKey: 'master_config' })
+  }
+
+  const specialOfferEligibility = await getSpecialOfferEligibilityForUser(req.user?._id, settings)
 
   let bookingSubcategoryId = null
   let bookingServiceId = null
@@ -611,6 +625,7 @@ export const createBooking = asyncHandler(async (req, res) => {
       let subServiceName = undefined
       let subServicePrice = null
       let subServiceOrigPrice = null
+      let hasExplicitSubOffer = false
       if (itm.subServiceId && Array.isArray(srv.subServices)) {
         subServiceDoc = srv.subServices.find(ss => String(ss._id) === String(itm.subServiceId))
         if (subServiceDoc) {
@@ -619,6 +634,7 @@ export const createBooking = asyncHandler(async (req, res) => {
             subServicePrice = Number(subServiceDoc.price)
             if (Number(subServiceDoc.originalPrice) > subServicePrice) {
               subServiceOrigPrice = Number(subServiceDoc.originalPrice)
+              hasExplicitSubOffer = true
             }
           }
         }
@@ -635,12 +651,15 @@ export const createBooking = asyncHandler(async (req, res) => {
       }
       if (!baseRate || baseRate <= 0) baseRate = srvFallback
 
-      let unitPrice = subServiceOrigPrice ? subServicePrice : baseRate
-      if (!subServiceOrigPrice && srv.discountValue > 0) {
-        if (srv.discountType === 'PERCENTAGE') {
-          unitPrice = Math.max(0, Math.round(baseRate * (1 - srv.discountValue / 100)))
-        } else {
-          unitPrice = Math.max(0, baseRate - srv.discountValue)
+      let unitPrice = baseRate
+      if (specialOfferEligibility.isEligible) {
+        unitPrice = hasExplicitSubOffer ? subServicePrice : baseRate
+        if (!hasExplicitSubOffer && srv.discountValue > 0) {
+          if (srv.discountType === 'PERCENTAGE') {
+            unitPrice = Math.max(0, Math.round(baseRate * (1 - srv.discountValue / 100)))
+          } else {
+            unitPrice = Math.max(0, baseRate - srv.discountValue)
+          }
         }
       }
       if (!unitPrice || unitPrice <= 0) unitPrice = baseRate
@@ -832,7 +851,8 @@ export const createBooking = asyncHandler(async (req, res) => {
             const subPrice = Number(foundSub.price)
             const subOrig = Number(foundSub.originalPrice) || 0
             if (subOrig > subPrice) {
-              return subPrice // explicit subService discount already applied
+              // Special offer only applies on eligible first-N orders; fall back to regular originalPrice otherwise
+              return specialOfferEligibility.isEligible ? subPrice : subOrig
             }
             baseRate = subPrice
           } else {
@@ -847,7 +867,7 @@ export const createBooking = asyncHandler(async (req, res) => {
         if (!baseRate || baseRate <= 0) {
           baseRate = srvFallback
         }
-        if (srv.discountValue > 0) {
+        if (specialOfferEligibility.isEligible && srv.discountValue > 0) {
           if (srv.discountType === 'PERCENTAGE') {
             hrRate = Math.max(0, Math.round(baseRate * (1 - srv.discountValue / 100)))
           } else {
@@ -1028,7 +1048,13 @@ export const createBooking = asyncHandler(async (req, res) => {
       commissionAmount,
       userCommissionAmount,
       laborShare,
-      chargeConfigSnapshot: charges.chargeConfigSnapshot,
+      chargeConfigSnapshot: {
+        ...charges.chargeConfigSnapshot,
+        specialOffer: {
+          ...specialOfferEligibility,
+          appliedOnBooking: Boolean(specialOfferEligibility.isEligible),
+        },
+      },
       // The wallet only covers part of a bill (admin % limit). WALLET is a valid method only when it pays
       // everything; if anything is left to pay it must be collected as Cash (or Online) - never as 'WALLET'.
       paymentMethod: finalPayableAmount === 0 && (walletDiscountData.applied || paymentMethod === 'WALLET')

@@ -112,6 +112,11 @@ const systemSettingSchema = new mongoose.Schema(
       isActive: { type: Boolean, default: false },
       amount: { type: Number, min: 0, default: 0 },
     },
+    // Special Service Offer eligibility rule (apply only to customer's first N orders; admin editable)
+    specialOffer: {
+      isActive: { type: Boolean, default: true },
+      maxEligibleOrders: { type: Number, min: 0, default: 3 },
+    },
     // One-time Welcome Kit fee charged to every new service partner (admin controlled)
     welcomeKitFee: {
       type: Number,

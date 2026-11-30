@@ -197,6 +197,10 @@ export function AdminSettingsPage() {
   const [minBookingActive, setMinBookingActive] = useState(false)
   const [minBookingAmount, setMinBookingAmount] = useState('0')
 
+  // Special Offer First-N-Orders Limit
+  const [specialOfferActive, setSpecialOfferActive] = useState(true)
+  const [specialOfferMaxOrders, setSpecialOfferMaxOrders] = useState('3')
+
   // Support & emergency contact details shown in the app
   const [supportContact, setSupportContact] = useState({
     supportPhone: '',
@@ -298,6 +302,12 @@ export function AdminSettingsPage() {
           const legacyAmt = Number(s.minimumBookingAmount) || 0
           setMinBookingActive(legacyAmt > 0)
           setMinBookingAmount(String(legacyAmt))
+        }
+
+        // Special Offer Limit
+        if (s.specialOffer && typeof s.specialOffer === 'object') {
+          setSpecialOfferActive(s.specialOffer.isActive !== false)
+          setSpecialOfferMaxOrders(String(s.specialOffer.maxEligibleOrders ?? 3))
         }
 
         // Simulated Opportunities
@@ -1273,6 +1283,113 @@ export function AdminSettingsPage() {
             }}
           >
             Save Minimum Booking Amount
+          </AppPrimaryButton>
+        </SettingsSection>
+
+        {/* Special Offer Eligibility (First-N Orders) */}
+        <SettingsSection
+          icon={Percent}
+          title="Special Offer Eligibility (First N Orders)"
+          description="Limit promotional service offers to a customer's first N orders"
+          accent="amber-600"
+        >
+          <div className="flex items-center justify-between gap-3 rounded-xl border border-slate-200/80 bg-slate-50/70 p-3.5">
+            <div className="min-w-0 cursor-pointer" onClick={() => setSpecialOfferActive((v) => !v)}>
+              <div className="flex items-center gap-2">
+                <p className="text-sm font-bold text-slate-800">Limit Offers to First Orders Only</p>
+                <span
+                  className={`rounded-full px-2 py-0.5 text-[10px] font-black uppercase ${
+                    specialOfferActive
+                      ? Number(specialOfferMaxOrders) === 0
+                        ? 'bg-rose-100 text-rose-700'
+                        : 'bg-amber-100 text-amber-800'
+                      : 'bg-emerald-100 text-emerald-700'
+                  }`}
+                >
+                  {specialOfferActive
+                    ? Number(specialOfferMaxOrders) === 0
+                      ? 'Paused (0 Orders)'
+                      : `First ${Number(specialOfferMaxOrders) || 0} Orders`
+                    : 'Unlimited Orders'}
+                </span>
+              </div>
+              <p className="mt-0.5 text-[11px] text-slate-500">
+                When ON, only a customer&apos;s first N valid orders get special service discounts; later orders use regular rates.
+              </p>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={specialOfferActive}
+              onClick={() => setSpecialOfferActive((v) => !v)}
+              className={`relative inline-flex h-6 w-11 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-brand focus:ring-offset-2 ${specialOfferActive ? 'bg-brand' : 'bg-slate-200'}`}
+            >
+              <span
+                aria-hidden="true"
+                className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out ${specialOfferActive ? 'translate-x-5' : 'translate-x-0'}`}
+              />
+            </button>
+          </div>
+
+          <div>
+            <label className={labelClass} htmlFor="special-offer-max-orders">
+              Eligible Orders Per User (First N Orders)
+            </label>
+            <input
+              id="special-offer-max-orders"
+              className={inputClass + ' mt-1.5 font-mono font-bold'}
+              type="number"
+              min={0}
+              step={1}
+              placeholder="e.g. 3"
+              value={specialOfferMaxOrders}
+              onChange={(e) => setSpecialOfferMaxOrders(e.target.value)}
+            />
+            <div className="mt-2 flex flex-wrap gap-1.5">
+              {[1, 2, 3, 5, 10].map((preset) => (
+                <button
+                  key={preset}
+                  type="button"
+                  onClick={() => {
+                    setSpecialOfferMaxOrders(String(preset))
+                    setSpecialOfferActive(true)
+                  }}
+                  className={`rounded-lg border px-2.5 py-1 text-xs font-bold transition ${
+                    specialOfferActive && Number(specialOfferMaxOrders) === preset
+                      ? 'border-brand bg-brand text-white'
+                      : 'border-slate-200 bg-white text-slate-600 hover:border-brand/40'
+                  }`}
+                >
+                  First {preset} {preset === 1 ? 'Order' : 'Orders'}
+                </button>
+              ))}
+              <button
+                type="button"
+                onClick={() => setSpecialOfferActive(false)}
+                className={`rounded-lg border px-2.5 py-1 text-xs font-bold transition ${
+                  !specialOfferActive
+                    ? 'border-emerald-600 bg-emerald-600 text-white'
+                    : 'border-slate-200 bg-white text-slate-600 hover:border-emerald-400'
+                }`}
+              >
+                Unlimited
+              </button>
+            </div>
+          </div>
+
+          <AppPrimaryButton
+            type="button"
+            loading={saving === 'Special Offer Limit'}
+            onClick={() => {
+              const numOrders = Math.max(0, Math.floor(Number(specialOfferMaxOrders) || 0))
+              setSpecialOfferMaxOrders(String(numOrders))
+              handleSave('Special Offer Limit', adminSettingsApi.updateSpecialOfferSettings, {
+                isActive: specialOfferActive,
+                maxEligibleOrders: numOrders,
+              })
+            }}
+          >
+            Save Special Offer Limit
           </AppPrimaryButton>
         </SettingsSection>
 

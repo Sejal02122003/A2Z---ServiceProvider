@@ -78,6 +78,7 @@ export function IndividualHomeScreen({ user }) {
   const navigate = useNavigate()
 
   const [tradeGroups, setTradeGroups] = useState([])
+  const [specialOfferMeta, setSpecialOfferMeta] = useState(null)
   const [groupsLoading, setGroupsLoading] = useState(true)
   const [selectedGroupId, setSelectedGroupId] = useState(null)
 
@@ -189,6 +190,7 @@ export function IndividualHomeScreen({ user }) {
           const groups = res.data?.groups ?? []
           const meta = res.data?.meta ?? {}
           const tradeKind = meta.tradeKind ?? 'trade'
+          setSpecialOfferMeta(meta.specialOffer ?? null)
           setTradeGroups(groups.filter((g) => g.kind === tradeKind))
         })
         .catch(() => {
@@ -206,7 +208,7 @@ export function IndividualHomeScreen({ user }) {
       cancelled = true
       window.removeEventListener('lc-app-user-location-changed', loadCategories)
     }
-  }, [])
+  }, [user?._id])
 
   const loadLabours = useCallback(async () => {
     setLaboursErr('')
@@ -354,6 +356,7 @@ export function IndividualHomeScreen({ user }) {
         <IndividualHomeServiceOffers
           tradeGroups={tradeGroups}
           loading={groupsLoading}
+          specialOffer={specialOfferMeta}
           onSelectService={(cat) => handleQuickBookCategory(cat)}
         />
 

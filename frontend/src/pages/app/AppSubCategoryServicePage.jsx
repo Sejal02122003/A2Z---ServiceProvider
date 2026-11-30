@@ -84,6 +84,7 @@ export function AppSubCategoryServicePage() {
   }, [isAuthenticated])
 
   const [cat, setCat] = useState(() => location.state?.cat || null)
+  const [specialOfferMeta, setSpecialOfferMeta] = useState(null)
   const [loading, setLoading] = useState(() => !(location.state?.cat?.services?.length > 0))
   const [fetchDone, setFetchDone] = useState(() => !!(location.state?.cat?.services?.length > 0))
 
@@ -132,6 +133,9 @@ export function AppSubCategoryServicePage() {
     fetchLabourCategoriesGrouped(loc?.lat, loc?.lng, loc?.city, loc?.address)
       .then(async (res) => {
         if (cancelled) return
+        if (res.data?.meta?.specialOffer) {
+          setSpecialOfferMeta(res.data.meta.specialOffer)
+        }
         const groups = res.data?.groups || []
         let matched = findMatch(groups)
 
@@ -139,6 +143,9 @@ export function AppSubCategoryServicePage() {
         if (!matched || !matched.services?.length) {
           try {
             const fallbackRes = await fetchLabourCategoriesGrouped()
+            if (!cancelled && fallbackRes.data?.meta?.specialOffer) {
+              setSpecialOfferMeta(fallbackRes.data.meta.specialOffer)
+            }
             if (!cancelled && fallbackRes.data?.groups) {
               const fallbackMatched = findMatch(fallbackRes.data.groups)
               if (fallbackMatched) {
@@ -167,7 +174,7 @@ export function AppSubCategoryServicePage() {
         }
       })
     return () => { cancelled = true }
-  }, [id])
+  }, [id, user?._id])
 
   const handleQuickBookType = useCallback(
     (bookingType) => {
@@ -290,7 +297,14 @@ export function AppSubCategoryServicePage() {
               {services.some(s => s.discountValue > 0) && (
                 <span className="inline-flex items-center gap-1 text-[11px] font-bold text-amber-600 bg-amber-50 px-2 py-0.5 rounded-full border border-amber-200/60">
                   <Flame className="h-3 w-3 fill-amber-500 text-amber-500" />
-                  Active Offers Available
+                  {specialOfferMeta?.isLimitEnabled
+                    ? `Offers (${specialOfferMeta.remainingOfferOrders} of ${specialOfferMeta.maxEligibleOrders} orders left)`
+                    : 'Active Offers Available'}
+                </span>
+              )}
+              {specialOfferMeta?.isLimitEnabled && !specialOfferMeta?.isEligible && (
+                <span className="inline-flex items-center gap-1 text-[11px] font-bold text-slate-600 bg-slate-100 px-2.5 py-0.5 rounded-full border border-slate-200">
+                  First {specialOfferMeta.maxEligibleOrders}-order offer used • Standard rates
                 </span>
               )}
               {walletSettings?.enabled !== false && Number(walletSettings?.walletDiscountPercentage) > 0 && (

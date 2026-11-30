@@ -13,7 +13,7 @@ router.get('/public', async (req, res) => {
   try {
     const { SystemSetting, DEFAULT_SUPPORT_CONTACT } = await import('../models/SystemSetting.js')
     const { sendSuccess } = await import('../utils/apiResponse.js')
-    const { resolveChargeConfig, resolveMinimumBookingConfig } = await import('../utils/chargeCalculator.js')
+    const { resolveChargeConfig, resolveMinimumBookingConfig, resolveSpecialOfferConfig } = await import('../utils/chargeCalculator.js')
     let settings = await SystemSetting.findOne({ configKey: 'master_config' })
     const timeSlots = settings?.timeSlots || ['08:00 AM', '10:00 AM', '12:00 PM', '02:00 PM', '04:00 PM', '06:00 PM']
     const freeTrialMessage = settings?.freeTrialMessage || 'Welcome! Enjoy your free trial period.'
@@ -23,6 +23,7 @@ router.get('/public', async (req, res) => {
     const supportContact = settings?.supportContact || DEFAULT_SUPPORT_CONTACT
     const chargeConfig = resolveChargeConfig(settings)
     const minimumBookingAmount = resolveMinimumBookingConfig(settings)
+    const specialOffer = resolveSpecialOfferConfig(settings)
     return sendSuccess(res, {
       data: {
         timeSlots,
@@ -36,6 +37,7 @@ router.get('/public', async (req, res) => {
         gstPercentage: chargeConfig.gst.defaultPercentage,
         commission: chargeConfig.commission,
         minimumBookingAmount,
+        specialOffer,
       },
     })
   } catch (e) {
@@ -166,6 +168,21 @@ router.patch(
   ],
   validateRequest,
   settings.updateMinimumBookingAmount,
+)
+
+router.patch(
+  '/special-offer',
+  [
+    body('isActive').optional().isBoolean().withMessage('isActive must be a boolean'),
+    body('maxEligibleOrders')
+      .optional()
+      .isNumeric()
+      .withMessage('maxEligibleOrders must be numeric')
+      .custom((v) => Number(v) >= 0)
+      .withMessage('maxEligibleOrders cannot be negative'),
+  ],
+  validateRequest,
+  settings.updateSpecialOfferSettings,
 )
 
 // Spaces, dashes and brackets are allowed while typing; short codes like 112 are valid for calls
