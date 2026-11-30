@@ -3,6 +3,16 @@ import crypto from 'crypto'
 
 let razorpayInstance = null
 
+// Mock orders pass verification without any money moving, so they exist only outside production
+const mockPaymentsAllowed = () => process.env.NODE_ENV !== 'production'
+
+const gatewayUnavailable = () => {
+  const err = new Error('Online payment is temporarily unavailable. Please try again or pay by cash.')
+  err.statusCode = 503
+  err.code = 'PAYMENT_GATEWAY_UNAVAILABLE'
+  return err
+}
+
 const getRazorpayInstance = () => {
   if (!razorpayInstance) {
     if (!process.env.RAZORPAY_KEY_ID || !process.env.RAZORPAY_KEY_SECRET) {
@@ -22,7 +32,8 @@ export const createOrder = async (amount, currency = 'INR', receipt = 'receipt#1
   const amountPaise = Math.max(100, Math.round(Number(amount) * 100))
   
   if (!instance) {
-    // Mock successful order creation for MVP if keys are missing
+    if (!mockPaymentsAllowed()) throw gatewayUnavailable()
+    // Mock successful order creation for development if keys are missing
     return {
       id: `order_mock_${Date.now()}`,
       amount: amountPaise,
@@ -42,6 +53,10 @@ export const createOrder = async (amount, currency = 'INR', receipt = 'receipt#1
   try {
     return await instance.orders.create(options)
   } catch (err) {
+    if (!mockPaymentsAllowed()) {
+      console.error('[Razorpay API Error]:', err?.error?.description || err?.message || err)
+      throw gatewayUnavailable()
+    }
     console.warn('[Razorpay API Error, falling back to mock order]:', err?.message || err)
     return {
       id: `order_mock_${Date.now()}`,
@@ -55,9 +70,9 @@ export const createOrder = async (amount, currency = 'INR', receipt = 'receipt#1
 }
 
 export const verifyPaymentSignature = (orderId, paymentId, signature) => {
-  if (orderId && String(orderId).startsWith('order_mock_')) return true
+  if (orderId && String(orderId).startsWith('order_mock_')) return mockPaymentsAllowed()
   const secret = process.env.RAZORPAY_KEY_SECRET
-  if (!secret) return true // Mock mode
+  if (!secret) return mockPaymentsAllowed()
 
   try {
     const shasum = crypto.createHmac('sha256', secret)

@@ -600,6 +600,22 @@ export function LaborWallet() {
         <span className="text-xs font-bold text-slate-400">&rarr;</span>
       </Link>
 
+      <Link
+        to="/serviceprovider/refer"
+        className="flex items-center justify-between rounded-2xl border border-slate-200 bg-white p-4 transition-all hover:border-slate-300 hover:shadow-sm"
+      >
+        <div className="flex items-center gap-3">
+          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600 border border-emerald-100">
+            <Gift className="h-4 w-4" />
+          </div>
+          <div>
+            <p className="text-xs font-bold text-slate-900">Refer & Earn</p>
+            <p className="text-[11px] text-slate-500">Get wallet rewards when your referrals complete orders</p>
+          </div>
+        </div>
+        <span className="text-xs font-bold text-slate-400">&rarr;</span>
+      </Link>
+
       {/* Transaction History & QR Submissions Section */}
       <section className="space-y-3 pt-2">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 px-1">
@@ -690,6 +706,13 @@ export function LaborWallet() {
               } else if (isReversal) {
                 badgeText = 'Reversal Refund'
                 badgeStyle = 'bg-emerald-50 text-emerald-700 border-emerald-200'
+              } else if (tx.context === 'REFERRAL_BONUS') {
+                badgeText = 'Referral Reward'
+                badgeStyle = 'bg-emerald-50 text-emerald-700 border-emerald-200'
+              } else if (tx.context === 'REFERRAL_REVERSAL') {
+                badgeText = 'Referral Reversal'
+                badgeStyle = 'bg-rose-50 text-rose-700 border-rose-200'
+                amountColor = 'text-rose-600'
               }
 
               const breakdown = tx.chargesBreakdown
@@ -732,6 +755,10 @@ export function LaborWallet() {
                               ? 'Booking Payout'
                               : isReversal
                               ? 'Settlement Reversal'
+                              : tx.context === 'REFERRAL_BONUS'
+                              ? 'Referral Reward'
+                              : tx.context === 'REFERRAL_REVERSAL'
+                              ? 'Referral Reward Reversed'
                               : `${tx.context || 'Transaction'}`}
                           </p>
                           <span className={`inline-flex rounded-md border px-1.5 py-0.5 text-[9px] font-extrabold uppercase tracking-wider ${badgeStyle}`}>

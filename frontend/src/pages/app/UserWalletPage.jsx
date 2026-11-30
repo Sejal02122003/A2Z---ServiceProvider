@@ -118,6 +118,10 @@ export default function UserWalletPage() {
         return { label: '🎉 Welcome Bonus', color: 'bg-amber-100 text-amber-800' };
       case 'SERVICE_DISCOUNT':
         return { label: '🏷️ Booking Discount', color: 'bg-brand-muted text-brand' };
+      case 'REFERRAL_BONUS':
+        return { label: '🤝 Referral Reward', color: 'bg-emerald-100 text-emerald-800' };
+      case 'REFERRAL_REVERSAL':
+        return { label: '↩️ Referral Reversal', color: 'bg-rose-100 text-rose-800' };
       case 'REFUND':
         return { label: '↩️ Booking Refund', color: 'bg-emerald-100 text-emerald-800' };
       case 'REVERSAL':
@@ -268,6 +272,18 @@ export default function UserWalletPage() {
           </button>
         </div>
       )}
+
+      <button
+        type="button"
+        onClick={() => navigate('/user/refer')}
+        className="flex w-full items-center justify-between gap-3 rounded-2xl border border-emerald-200 bg-emerald-50 p-4 text-left shadow-sm"
+      >
+        <span className="flex items-center gap-3">
+          <Gift className="h-5 w-5 shrink-0 text-emerald-700" />
+          <span className="text-sm font-bold text-emerald-900">Refer &amp; Earn wallet rewards</span>
+        </span>
+        <ChevronRight className="h-4 w-4 shrink-0 text-emerald-700" />
+      </button>
 
       {/* How it works info box */}
       <div className="w-full bg-amber-50 border-2 border-amber-300 rounded-2xl p-4 flex gap-3 items-start shadow-sm">

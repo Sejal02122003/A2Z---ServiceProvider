@@ -38,6 +38,7 @@ import { ServicePackagesPage } from '../pages/app/ServicePackagesPage.jsx'
 import { PackageDetailsPage } from '../pages/app/PackageDetailsPage.jsx'
 import { PartnerOnboardingPage } from '../pages/app/PartnerOnboardingPage.jsx'
 import { USER_ROLES } from '../constants/userRoles.js'
+import ReferAndEarnPage from '../pages/app/ReferAndEarnPage.jsx'
 
 
 function AppRoleWalletWrapper() {
@@ -278,6 +279,14 @@ export const appShellChildRoutes = (
       element={
         <RoleRoute allow={[USER_ROLES.LABOUR, USER_ROLES.CONTRACTOR]}>
           <VendorRewardsPage />
+        </RoleRoute>
+      }
+    />
+    <Route
+      path="refer"
+      element={
+        <RoleRoute allow={[USER_ROLES.CUSTOMER, USER_ROLES.LABOUR, USER_ROLES.CONTRACTOR]}>
+          <ReferAndEarnPage />
         </RoleRoute>
       }
     />

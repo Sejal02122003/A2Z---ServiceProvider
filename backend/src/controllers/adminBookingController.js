@@ -4,6 +4,7 @@ import { Invoice, generateInvoiceNumber } from '../models/Invoice.js'
 import { INVOICE_STATUS } from '../constants/workforceConstants.js'
 import { asyncHandler } from '../utils/asyncHandler.js'
 import { HTTP_STATUS, sendError, sendSuccess } from '../utils/apiResponse.js'
+import { queueReferralCheck } from '../services/referralService.js'
 
 export const getAllBookings = asyncHandler(async (req, res) => {
   const { page = 1, limit = 10, status, search, paymentMethod, paymentStatus, adminSettlementStatus, startDate, endDate } = req.query
@@ -150,9 +151,12 @@ export const updateBookingStatusAdmin = asyncHandler(async (req, res) => {
     return sendError(res, { message: 'Invalid status', statusCode: HTTP_STATUS.BAD_REQUEST })
   }
 
+  const changes = { status }
+  if (status === 'COMPLETED') changes.completedBy = { userId: req.user._id, role: 'ADMIN', at: new Date() }
+
   const booking = await Booking.findByIdAndUpdate(
     id,
-    { status },
+    changes,
     { new: true, runValidators: true }
   ).populate('userId', 'fullName phone email')
    .populate('laborId', 'fullName phone email')
@@ -160,7 +164,8 @@ export const updateBookingStatusAdmin = asyncHandler(async (req, res) => {
   if (!booking) {
     return sendError(res, { message: 'Booking not found', statusCode: HTTP_STATUS.NOT_FOUND })
   }
-  
+  queueReferralCheck(booking._id)
+
   // Lifecycle reminder handling on admin status change
   if (['CANCELLED', 'REFUNDED', 'COMPLETED'].includes(status)) {
     import('../services/bookingReminderService.js').then(({ cancelRemindersForBooking }) => {
@@ -289,6 +294,7 @@ export const updateBookingAdmin = asyncHandler(async (req, res) => {
   if (!booking) {
     return sendError(res, { message: 'Booking not found', statusCode: HTTP_STATUS.NOT_FOUND })
   }
+  queueReferralCheck(booking._id)
 
   // Reschedule reminders if date/time or vendor changed
   if (updates.scheduledAt || updates.timeSlot || updates.laborId) {
@@ -315,6 +321,7 @@ export const deleteBookingAdmin = asyncHandler(async (req, res) => {
     console.log(`[deleteBookingAdmin] Booking NOT FOUND for ID: ${id}`);
     return sendError(res, { message: 'Booking not found', statusCode: HTTP_STATUS.NOT_FOUND })
   }
+  queueReferralCheck(booking._id)
 
   // If the booking was COMPLETED and ONLINE, we need to deduct its amounts from AdminWallet
   if (booking.status === 'COMPLETED' && booking.paymentMethod === 'ONLINE') {

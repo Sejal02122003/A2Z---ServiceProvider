@@ -70,6 +70,8 @@ const walletTransactionSchema = new mongoose.Schema(
         'BOOKING_COMMISSION_RESERVE',
         'BOOKING_COMMISSION_SETTLEMENT',
         'BOOKING_COMMISSION_RELEASE',
+        'REFERRAL_BONUS',
+        'REFERRAL_REVERSAL',
       ],
       required: true,
     },
@@ -98,7 +100,7 @@ const walletTransactionSchema = new mongoose.Schema(
     },
     referenceType: {
       type: String,
-      enum: ['BOOKING', 'WELCOME_BONUS', 'ADMIN', 'MANUAL', 'WITHDRAWAL', 'REFUND', 'REVERSAL', 'PAYMENT', 'SERVICE_CREDIT', 'WALLET_RECHARGE', 'OTHER'],
+      enum: ['BOOKING', 'WELCOME_BONUS', 'ADMIN', 'MANUAL', 'WITHDRAWAL', 'REFUND', 'REVERSAL', 'PAYMENT', 'SERVICE_CREDIT', 'WALLET_RECHARGE', 'REFERRAL', 'OTHER'],
       default: 'OTHER',
     },
     referenceId: {

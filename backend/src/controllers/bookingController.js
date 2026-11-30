@@ -24,6 +24,18 @@ import {
   checkCustomerBookingRestriction,
 } from '../services/bookingCancellationService.js'
 import { getMultipleLaboursStats } from '../services/labourStatsService.js'
+import { queueReferralCheck } from '../services/referralService.js'
+import { providerIdsOf } from '../utils/referralRules.js'
+
+/** How this user relates to the booking: 'PROVIDER' (doing the job), 'ADMIN' or 'CUSTOMER' */
+function bookingActorRole(booking, user) {
+  const uid = String(user._id)
+  const assigned =
+    providerIdsOf(booking).includes(uid) ||
+    booking.acceptedLabourIds?.some((id) => String(id) === uid)
+  if (assigned) return 'PROVIDER'
+  return user.role === 'admin' ? 'ADMIN' : 'CUSTOMER'
+}
 
 export function formatDurationHuman(mins) {
   const m = Math.max(1, Math.round(Number(mins) || 45))
@@ -1506,6 +1518,13 @@ export const updateBookingStatus = asyncHandler(async (req, res) => {
     'STARTED': ['COMPLETED']
   }
 
+  // Only the provider doing the job (or the admin) may move work forward. The customer can see the
+  // start/completion OTPs, so without this they could complete their own booking.
+  const actorRole = bookingActorRole(booking, req.user)
+  if (['EN_ROUTE', 'STARTED', 'COMPLETED'].includes(status) && actorRole === 'CUSTOMER') {
+    return sendError(res, { message: 'Only the assigned service provider can update the work status', statusCode: HTTP_STATUS.FORBIDDEN })
+  }
+
   // Find specific assignment if bulk booking
   let assignment = booking.assignments?.find(a => String(a.labourId) === labourIdStr);
   const currentStatus = assignment ? assignment.status : booking.status;
@@ -1563,6 +1582,7 @@ export const updateBookingStatus = asyncHandler(async (req, res) => {
       if (finalEndImg) booking.endWorkImage = finalEndImg;
       booking.completedAt = new Date();
     }
+    booking.completedBy = { userId: req.user._id, role: actorRole, at: new Date() }
   }
 
   if (assignment) {
@@ -1682,6 +1702,8 @@ export const updateBookingStatus = asyncHandler(async (req, res) => {
         })
         .catch((err) => console.error(err))
     }
+
+    queueReferralCheck(booking._id)
   }
 
   // Phase 5: Handle Bounce Penalty if Labourer cancels an accepted/en-route booking
@@ -1761,6 +1783,7 @@ export const updateBookingStatus = asyncHandler(async (req, res) => {
     }).catch(err => console.error('[Import Error]', err))
 
     await booking.save()
+    queueReferralCheck(booking._id)
   }
 
   // Notify customer
@@ -1954,7 +1977,20 @@ export const confirmCashPayment = asyncHandler(async (req, res) => {
     return sendError(res, { message: 'Not a cash booking', statusCode: HTTP_STATUS.BAD_REQUEST })
   }
 
+  const cashActorRole = isAssignedLabour ? 'PROVIDER' : isAdmin ? 'ADMIN' : 'CUSTOMER'
+  // A provider/admin confirmation is stronger evidence than the customer's own, so it is never overwritten
+  const recordCashConfirmation = () => {
+    if (!['PROVIDER', 'ADMIN'].includes(booking.cashConfirmedBy?.role)) {
+      booking.cashConfirmedBy = { userId: req.user._id, role: cashActorRole, at: new Date() }
+    }
+  }
+
   if (booking.paymentStatus === 'PAID') {
+    if (cashActorRole !== 'CUSTOMER') {
+      recordCashConfirmation()
+      await booking.save()
+      queueReferralCheck(booking._id)
+    }
     try {
       await booking.populate('assignments.labourId', 'fullName phone profileImageUrl serviceIds labourProfile rating experienceYears')
     } catch (popErr) {
@@ -1986,6 +2022,7 @@ export const confirmCashPayment = asyncHandler(async (req, res) => {
     })
     booking.paymentStatus = 'PAID'
   }
+  recordCashConfirmation()
   await booking.save()
 
   // Perform atomic cash booking settlement (recovering proportional commission + platform fee + taxes)
@@ -2005,6 +2042,7 @@ export const confirmCashPayment = asyncHandler(async (req, res) => {
       console.error('[Service Completion Wallet Credit Error in confirmCashPayment]:', creditErr)
     }
   }
+  queueReferralCheck(booking._id)
 
   // Notify relevant parties
   import('../socket.js').then(({ emitToUser }) => {
@@ -2480,6 +2518,7 @@ export const cancelBookingItem = asyncHandler(async (req, res) => {
   }
 
   await booking.save()
+  queueReferralCheck(booking._id)
 
   // Notify assigned labourer if applicable
   if (notifiedLabourId) {

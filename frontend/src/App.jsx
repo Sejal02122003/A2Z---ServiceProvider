@@ -54,6 +54,7 @@ import { AdminPendingConfirmationsPage } from './pages/admin/AdminPendingConfirm
 import { AdminTrialSettingsPage } from './pages/admin/AdminTrialSettingsPage.jsx'
 import { AdminVendorTrialDetailPage } from './pages/admin/AdminVendorTrialDetailPage.jsx'
 import AdminRewardsHubPage from './pages/admin/AdminRewardsHubPage.jsx'
+import AdminReferralsPage from './pages/admin/AdminReferralsPage.jsx'
 import AdminBookingRemindersPage from './pages/admin/AdminBookingRemindersPage.jsx'
 import AdminPenaltyManagementPage from './pages/admin/AdminPenaltyManagementPage.jsx'
 import AdminBookingCancellationPage from './pages/admin/AdminBookingCancellationPage.jsx'
@@ -233,6 +234,7 @@ function App() {
                 <Route path="qr-payments" element={<AdminQRPaymentsPage />} />
                 <Route path="rewards" element={<AdminRewardsHubPage />} />
                 <Route path="rewards/:tab" element={<AdminRewardsHubPage />} />
+                <Route path="referrals" element={<AdminReferralsPage />} />
                 <Route path="wallet-rewards" element={<AdminWalletRewardsPage />} />
                 <Route path="banners" element={<AdminBannersPage />} />
                 <Route path="notifications" element={<AdminNotificationsPage />} />

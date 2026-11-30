@@ -29,6 +29,8 @@ import { requestLoginOtp, requestRegisterOtp, verifyLogin, verifyRegister } from
 import { useAuth } from '../../hooks/useAuth.js'
 import { useBranding } from '../../context/BrandingContext.jsx'
 import { ApiError, apiRequest } from '../../api/http.js'
+import { referralApi } from '../../api/referralApi.js'
+import { cleanReferralCode, clearReferralCode, readReferralCode, saveReferralCode } from '../../lib/referralCodeStorage.js'
 
 const ROLE_OPTIONS = [
   {
@@ -129,10 +131,39 @@ export function AuthEntryPage({ authGroup = 'users' }) {
     }
   }, [isAuthenticated, user, loading, authGroup, navigate, location.state])
 
-  const [mode, setMode] = useState('login')
+  // A referral link (?ref=CODE) opens the Register tab with the code filled in
+  const [linkCode] = useState(() => cleanReferralCode(new URLSearchParams(location.search).get('ref')))
+  const [referralCode, setReferralCode] = useState(() => linkCode || readReferralCode())
+  const [referralPreview, setReferralPreview] = useState(null)
+  const [mode, setMode] = useState(linkCode ? 'register' : 'login')
   const [step, setStep] = useState('form')
+
+  useEffect(() => {
+    if (linkCode) saveReferralCode(linkCode)
+  }, [linkCode])
+
   const allowedRoles = authGroup === 'labours' ? [USER_ROLES.LABOUR] : [USER_ROLES.CUSTOMER, USER_ROLES.CONTRACTOR]
   const [role, setRole] = useState(location.state?.defaultRole && allowedRoles.includes(location.state.defaultRole) ? location.state.defaultRole : allowedRoles[0])
+
+  // Referral rules treat contractors as service providers, even though they sign up on the users portal
+  const referralPortal = authGroup === 'labours' || role === USER_ROLES.CONTRACTOR ? 'labours' : 'users'
+
+  useEffect(() => {
+    setReferralPreview(null)
+    if (mode !== 'register' || referralCode.length < 8) return undefined
+    let cancelled = false
+    referralApi
+      .validateCode(referralCode, referralPortal)
+      .then((res) => {
+        if (!cancelled) setReferralPreview({ ok: true, ...res.data })
+      })
+      .catch((e) => {
+        if (!cancelled) setReferralPreview({ ok: false, message: e.message })
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [referralCode, mode, referralPortal])
   const [phone, setPhone] = useState('')
   const [showPhone, setShowPhone] = useState(true)
   const [fullName, setFullName] = useState('')
@@ -483,9 +514,11 @@ export function AuthEntryPage({ authGroup = 'users' }) {
           code,
           challengeId,
           fullName: fullName.trim(),
+          referralCode: referralCode || undefined,
         }
         const res = await verifyRegister(body)
         const { token, user, welcomeBonus } = res.data
+        clearReferralCode()
         applySession(token, user)
         signedInUser = user
         if (welcomeBonus?.credited) {
@@ -792,6 +825,27 @@ export function AuthEntryPage({ authGroup = 'users' }) {
                           placeholder="As on your ID"
                           autoComplete="name"
                         />
+                      </AuthField>
+                      <AuthField label="Referral code (optional)">
+                        <input
+                          type="text"
+                          className={`${inputClass} uppercase`}
+                          value={referralCode}
+                          onChange={(e) => {
+                            const next = cleanReferralCode(e.target.value)
+                            setReferralCode(next)
+                            if (!next) clearReferralCode()
+                          }}
+                          placeholder="Enter code"
+                          autoComplete="off"
+                        />
+                        {referralPreview ? (
+                          <p className={`mt-1.5 px-2 text-[12px] font-medium ${referralPreview.ok ? 'text-emerald-700' : 'text-rose-600'}`}>
+                            {referralPreview.ok
+                              ? `Invited by ${referralPreview.referrerName}.${referralPreview.rewardAmount > 0 ? ` You get ₹${referralPreview.rewardAmount} after ${referralPreview.requiredOrders > 1 ? `${referralPreview.requiredOrders} completed and paid ${referralPortal === 'labours' ? 'jobs' : 'orders'}` : `your first completed and paid ${referralPortal === 'labours' ? 'job' : 'order'}`}.` : ''}`
+                              : referralPreview.message}
+                          </p>
+                        ) : null}
                       </AuthField>
                     </>
                   ) : null}

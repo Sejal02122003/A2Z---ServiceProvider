@@ -11,6 +11,7 @@ import {
   ClipboardList,
   FileText,
   Fingerprint,
+  Gift,
   HardHat,
   Home,
   IdCard,
@@ -519,6 +520,7 @@ export function AppProfilePage() {
   if (user?.role === USER_ROLES.CONTRACTOR) {
     quickLinks.push({ to: '/user/workforce', icon: ClipboardList, label: 'Workforce' })
   }
+  quickLinks.push({ to: isLabour ? '/serviceprovider/refer' : '/user/refer', icon: Gift, label: 'Refer & Earn' })
   quickLinks.push({ to: `${homePath}/support`, icon: LifeBuoy, label: 'Support' })
 
   return (

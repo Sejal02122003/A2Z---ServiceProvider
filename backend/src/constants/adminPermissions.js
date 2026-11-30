@@ -77,6 +77,7 @@ const PERMISSION_RULES = {
   zones: [all('/admin/zones')],
   wallet_recharge: [rechargeRequests, walletTransactions, rule(READ, '/admin/wallets?/statistics')],
   rewards: [all('/admin/rewards'), categoryTree],
+  referrals: [all('/admin/referrals')],
   payments: [
     all('/admin/payments/qr-config'),
     all('/admin/provider-payments'),
@@ -167,6 +168,7 @@ const PAGE_PERMISSIONS = [
   ['/admin/labour-subscriptions', ['subscriptions']],
   ['/admin/inventory', ['inventory']],
   ['/admin/rewards', ['rewards']],
+  ['/admin/referrals', ['referrals']],
   ['/admin/penalty-management', ['booking_policies']],
   ['/admin/booking-cancellation', ['booking_policies']],
   ['/admin/booking-reminders', ['booking_policies']],

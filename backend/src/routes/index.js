@@ -48,6 +48,8 @@ import bookingReminderRoutes from './bookingReminderRoutes.js'
 import penaltyRoutes from './penaltyRoutes.js'
 import bookingCancellationRoutes from './bookingCancellationRoutes.js'
 import { identityUserRouter, identityAdminRouter } from './identityVerificationRoutes.js'
+import referralRoutes from './referralRoutes.js'
+import adminReferralRoutes from './adminReferralRoutes.js'
 
 const router = Router()
 
@@ -85,6 +87,9 @@ router.use('/policies', policyRoutes)
 router.use('/fcm-tokens', fcmTokenRoutes)
 router.use('/notifications', notificationsRoutes)
 router.use('/simulated-opportunities', simulatedOpportunityRoutes)
+
+router.use('/referrals', referralRoutes)
+router.use('/admin/referrals', adminReferralRoutes)
 
 router.use('/admin/settings', systemSettingRoutes)
 router.use('/admin/packages', adminPackageRoutes)

@@ -54,5 +54,8 @@ export const otpRequestLimiter = new SlidingWindowRateLimiter(10 * 60 * 1000, 5)
 // 10 registration attempts per IP per 5 minutes
 export const registrationAttemptLimiter = new SlidingWindowRateLimiter(5 * 60 * 1000, 10)
 
+// 300 referral code lookups per IP per 5 minutes (generous: behind a proxy many users share one IP)
+export const referralLookupLimiter = new SlidingWindowRateLimiter(5 * 60 * 1000, 300)
+
 // 5 identity verification submissions per user per 15 minutes
 export const identityVerificationLimiter = new SlidingWindowRateLimiter(15 * 60 * 1000, 5)

@@ -1707,6 +1707,11 @@ export async function processCustomerCancellation({
   booking.cancellationRecordId = record._id
   await booking.save({ validateModifiedOnly: true })
 
+  // Any referral that counted this order must be re-checked
+  import('./referralService.js')
+    .then(({ queueReferralCheck }) => queueReferralCheck(booking._id))
+    .catch((err) => console.warn('[Referral Check Warning]', err?.message))
+
   // 7. Wallet & financial safety
   // A. Customer wallet discount refund if applied
   if (booking.walletDiscount?.applied && booking.walletDiscount?.amount > 0) {

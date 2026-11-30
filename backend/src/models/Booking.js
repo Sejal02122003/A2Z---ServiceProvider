@@ -366,6 +366,20 @@ const bookingSchema = new mongoose.Schema(
       },
     ],
 
+    // Who marked the work complete and who confirmed the cash (CUSTOMER | PROVIDER | ADMIN)
+    completedBy: {
+      userId: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+      role: { type: String },
+      at: { type: Date },
+    },
+    cashConfirmedBy: {
+      userId: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+      role: { type: String },
+      at: { type: Date },
+    },
+    // Set when an online payment was smaller than the bill at the time it was verified
+    paymentShortfall: { type: Number, default: 0 },
+
     // Legacy fields (kept for backward compatibility or simple 1-to-1 bookings)
     startedAt: { type: Date },
     completedAt: { type: Date },

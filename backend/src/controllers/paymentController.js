@@ -6,6 +6,8 @@ import { createOrder, verifyPaymentSignature } from '../services/paymentService.
 import { asyncHandler } from '../utils/asyncHandler.js'
 import { HTTP_STATUS, sendError, sendSuccess } from '../utils/apiResponse.js'
 import { getBookingLabourShareRate, getBookingLabourPool } from '../utils/labourShare.js'
+import { getBookingAmountDue } from '../utils/bookingAmountDue.js'
+import { queueReferralCheck } from '../services/referralService.js'
 
 export const initPayment = asyncHandler(async (req, res) => {
   const { amount, purpose, bookingId } = req.body
@@ -35,17 +37,26 @@ export const initPayment = asyncHandler(async (req, res) => {
     return sendSuccess(res, { data: initRes })
   }
 
-  // Don't take an online payment for a bill that was already settled (fully or partly) in cash
+  // For bookings the amount always comes from the bill on the server, never from the app
+  let payableAmount = amount
   if (purpose === 'BOOKING') {
-    const booking = await Booking.findById(bookingId).select('paymentStatus assignments.paymentStatus')
-    if (booking?.paymentStatus === 'PAID' || booking?.assignments?.some(a => a.paymentStatus === 'PAID')) {
+    const booking = await Booking.findById(bookingId)
+    if (!booking || String(booking.userId) !== String(req.user._id)) {
+      return sendError(res, { message: 'Booking not found', statusCode: HTTP_STATUS.NOT_FOUND })
+    }
+    // Don't take an online payment for a bill that was already settled (fully or partly) in cash
+    if (booking.paymentStatus === 'PAID' || booking.assignments?.some(a => a.paymentStatus === 'PAID')) {
       return sendError(res, { message: 'Payment has already been recorded for this booking', statusCode: HTTP_STATUS.BAD_REQUEST })
+    }
+    payableAmount = getBookingAmountDue(booking)
+    if (!(payableAmount > 0)) {
+      return sendError(res, { message: 'There is nothing to pay on this booking yet', statusCode: HTTP_STATUS.BAD_REQUEST })
     }
   }
 
   // Generate Razorpay Order
   const receiptId = `rcpt_${req.user._id.toString().slice(-4)}_${Date.now().toString().slice(-4)}`
-  const order = await createOrder(amount, 'INR', receiptId)
+  const order = await createOrder(payableAmount, 'INR', receiptId)
 
   // Record Transaction intent
   const pTx = await PaymentTransaction.create({
@@ -55,7 +66,7 @@ export const initPayment = asyncHandler(async (req, res) => {
     planId: purpose === 'SUBSCRIPTION' ? req.body.planId : undefined,
     requestId: purpose === 'WORKFORCE_REQUEST' ? req.body.requestId : undefined,
     razorpayOrderId: order.id,
-    amount,
+    amount: payableAmount,
     purpose,
     status: 'CREATED'
   })
@@ -92,10 +103,17 @@ export const verifyPayment = asyncHandler(async (req, res) => {
       console.error(`[Duplicate Payment] Booking ${booking._id} already paid in cash; Razorpay payment ${razorpayPaymentId} needs a refund`)
     } else if (booking) {
       // The money arrived online, even if the customer toggled to cash while checkout was open
+      // The bill can grow while checkout is open (extra time); record any gap
+      const shortfall = Math.max(0, getBookingAmountDue(booking) - Number(pTx.amount || 0))
+      if (shortfall > 1) {
+        console.error(`[Payment Shortfall] Booking ${booking._id} paid ₹${pTx.amount}, short by ₹${shortfall}`)
+        booking.paymentShortfall = shortfall
+      }
       booking.paymentMethod = 'ONLINE'
       booking.paymentStatus = 'PAID'
       await booking.save()
-      
+      queueReferralCheck(booking._id)
+
       // In Phase 4, Online Payment commission handling:
       // Since platform receives the money, each completed provider's selfWallet is credited their split share
       if (['COMPLETED', 'PARTIALLY_COMPLETED'].includes(booking.status)) {

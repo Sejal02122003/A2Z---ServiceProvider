@@ -140,6 +140,7 @@ export const ADMIN_NAV_SECTIONS = [
     title: 'Finance & Incentives',
     items: [
       { to: '/admin/rewards', label: 'Rewards & Incentives', icon: Award },
+      { to: '/admin/referrals', label: 'Referral Program', icon: UserPlus },
       { to: '/admin/billing', label: 'Payments & billing', icon: Wallet },
       { to: '/admin/qr-payments', label: 'Admin QR Payments', icon: QrCode },
       { to: '/admin/wallet-rewards', label: 'Wallet & Rewards', icon: Gift },
@@ -196,6 +197,7 @@ const ROUTE_TITLES = [
   { prefix: '/admin/inventory/low-stock', title: 'Inventory — Low Stock Alerts' },
   { prefix: '/admin/inventory', title: 'Central Inventory Hub' },
   { prefix: '/admin/rewards', title: 'Rewards & Incentives Management' },
+  { prefix: '/admin/referrals', title: 'Referral Program' },
   { prefix: '/admin/penalty-management', title: 'Penalty & Bounce Management' },
   { prefix: '/admin/booking-cancellation', title: 'Booking Cancellation & Late Fee Policy' },
   { prefix: '/admin/booking-reminders', title: 'Booking Date & Time Reminders' },

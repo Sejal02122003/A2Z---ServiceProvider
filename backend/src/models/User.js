@@ -463,6 +463,13 @@ const userSchema = new mongoose.Schema(
       type: Date,
       default: null,
     },
+    // Referral program: own code (created when first needed), admin block, and running totals
+    referralCode: { type: String, trim: true, uppercase: true, unique: true, sparse: true },
+    referralBlocked: { type: Boolean, default: false },
+    referralStats: {
+      rewardedCount: { type: Number, default: 0 },
+      earned: { type: Number, default: 0 },
+    },
     labourProfile: labourProfileSchema,
     contractorProfile: contractorProfileSchema,
   },

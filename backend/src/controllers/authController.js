@@ -11,6 +11,7 @@ import { otpRequestLimiter } from '../utils/rateLimiter.js'
 import { evaluateIdentityRiskSignals, logIdentityAudit } from '../services/identityVerificationService.js'
 import { IDENTITY_AUDIT_ACTIONS } from '../models/IdentityAuditLog.js'
 import { normalizeIndianPhone } from '../utils/phone.js'
+import { attachReferralAtSignup } from '../services/referralService.js'
 
 function buildAuthPayload(user, token) {
   const safe = user.toSafeObject()
@@ -297,6 +298,10 @@ export const registerVerify = asyncHandler(async (req, res) => {
   }
 
   await saveAuthFcmToken(user, req.body)
+
+  // Only brand-new accounts can be referred. Records the referral; no money moves until an order succeeds.
+  const referral = await attachReferralAtSignup(user, req.body.referralCode)
+
   const token = signAccessToken(user)
   return sendSuccess(res, {
     message: 'Account created',
@@ -304,6 +309,7 @@ export const registerVerify = asyncHandler(async (req, res) => {
     data: {
       ...buildAuthPayload(user, token),
       welcomeBonus,
+      referral,
     },
   })
 })

@@ -6,6 +6,7 @@ import { asyncHandler } from '../utils/asyncHandler.js'
 import { HTTP_STATUS, sendError, sendSuccess } from '../utils/apiResponse.js'
 import mongoose from 'mongoose'
 import { getLabourEarnedShare } from '../utils/labourShare.js'
+import { getLockedReferralBalance } from '../services/referralService.js'
 
 import { getLabourWalletDetails, checkLabourBookingEligibility, rechargeLabourWallet } from '../services/labourWalletService.js'
 
@@ -237,10 +238,17 @@ export const requestWithdrawal = asyncHandler(async (req, res) => {
       throw new Error('Wallet not found')
     }
 
-    // For testing/demo purposes, we bypass the strict balance check
-    // if (wallet.selfBalance < numAmount) {
-    //   throw new Error(`Insufficient wallet balance. You have ₹${wallet.selfBalance}`)
-    // }
+    // Referral rewards can pay platform charges but cannot be withdrawn
+    const balance = Number(wallet.selfBalance || 0)
+    const referralLocked = await getLockedReferralBalance(req.user._id, session)
+    const withdrawable = Math.max(0, balance - referralLocked)
+    if (numAmount > withdrawable) {
+      throw new Error(
+        referralLocked > 0
+          ? `You can withdraw up to ₹${withdrawable}. ₹${Math.min(referralLocked, Math.max(0, balance))} of your balance is referral reward, which can only be used for platform charges.`
+          : `Insufficient wallet balance. You can withdraw up to ₹${withdrawable}.`,
+      )
+    }
 
     // Deduct amount immediately to hold it
     wallet.selfBalance -= numAmount
