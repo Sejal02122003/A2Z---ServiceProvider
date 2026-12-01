@@ -13,7 +13,6 @@ const programSchema = (enabled) =>
       requiredOrders: { type: Number, default: 1, min: 1 },
       validityDays: { type: Number, default: 30, min: 0 }, // 0 = never expires
       holdDays: { type: Number, default: 0, min: 0 },
-      maxRewardsPerReferrer: { type: Number, default: 0, min: 0 }, // 0 = unlimited
       maxRewardsPerReferrerPerMonth: { type: Number, default: 0, min: 0 },
       paymentMethods: {
         type: [{ type: String, enum: REFERRAL_PAYMENT_METHODS }],

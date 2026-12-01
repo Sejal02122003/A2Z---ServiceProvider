@@ -62,10 +62,9 @@ const NUMBER_FIELDS = [
   'requiredOrders',
   'validityDays',
   'holdDays',
-  'maxRewardsPerReferrer',
   'maxRewardsPerReferrerPerMonth',
 ]
-const WHOLE_NUMBER_FIELDS = ['requiredOrders', 'validityDays', 'holdDays', 'maxRewardsPerReferrer', 'maxRewardsPerReferrerPerMonth']
+const WHOLE_NUMBER_FIELDS = ['requiredOrders', 'validityDays', 'holdDays', 'maxRewardsPerReferrerPerMonth']
 
 function readNumber(value, label, { min = 0, max = 10000000, whole = false } = {}) {
   const n = Number(value)
@@ -393,7 +392,7 @@ async function referrerSkipReason(referral, referrer, session) {
   if (!referrer?.isActive) return 'REFERRER_INACTIVE'
   if (referrer.referralBlocked) return 'REFERRER_BLOCKED'
 
-  const { maxRewardsPerReferrerPerMonth: monthly, maxRewardsPerReferrer: lifetime } = referral.rulesSnapshot
+  const monthly = Number(referral.rulesSnapshot?.maxRewardsPerReferrerPerMonth || 0)
   if (monthly > 0) {
     const monthStart = new Date()
     monthStart.setDate(1)
@@ -406,7 +405,6 @@ async function referrerSkipReason(referral, referrer, session) {
     }).session(session)
     if (count >= monthly) return 'MONTHLY_LIMIT_REACHED'
   }
-  if (lifetime > 0 && Number(referrer.referralStats?.rewardedCount || 0) >= lifetime) return 'LIMIT_REACHED'
   return null
 }
 
