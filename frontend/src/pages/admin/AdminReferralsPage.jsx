@@ -41,7 +41,6 @@ const LIMIT_FIELDS = [
   ['requiredOrders', 'Completed orders required', 1],
   ['validityDays', 'Days to place the order (0 = no limit)', 0],
   ['holdDays', 'Hold days before credit', 0],
-  ['maxRewardsPerReferrer', 'Max rewards per referrer (0 = no limit)', 0],
   ['maxRewardsPerReferrerPerMonth', 'Max per referrer each month (0 = no limit)', 0],
 ]
 const PAYMENT_METHODS = ['CASH', 'ONLINE', 'WALLET']
