@@ -91,7 +91,7 @@ export const generateInvoiceAdmin = asyncHandler(async (req, res) => {
     const amount = totalUnits * ratePer * (line.quantity || 1)
     const gstAmount = (amount * gstPct) / 100
     lines.push({
-      description: `Labour — ${line.quantity} workers`,
+      description: `Service Provider — ${line.quantity} workers`,
       categoryId: line.categoryId,
       billableUnits: totalUnits,
       ratePerUnit: ratePer,

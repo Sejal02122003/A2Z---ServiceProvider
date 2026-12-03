@@ -1,3 +1,4 @@
+import { formatRoleText } from '../../constants/userRoles.js'
 import { useState, useEffect } from 'react'
 import { useParams, Link } from 'react-router-dom'
 import { vendorTrialApi } from '../../api/vendorTrialApi.js'
@@ -239,7 +240,7 @@ export function AdminVendorTrialDetailPage() {
                 </span>
               </div>
               <p className="mt-0.5 text-xs text-slate-500">
-                Phone: {vendor.phone} • Email: {vendor.email || 'N/A'} • Role: {vendor.role?.toUpperCase()}
+                Phone: {vendor.phone} • Email: {vendor.email || 'N/A'} • Role: {formatRoleText(vendor.role)?.toUpperCase()}
               </p>
               <p className="text-xs text-slate-500">
                 KYC Status:{' '}

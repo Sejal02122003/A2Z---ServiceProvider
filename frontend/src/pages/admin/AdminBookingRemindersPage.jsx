@@ -1,3 +1,4 @@
+import { formatRoleText } from '../../constants/userRoles.js'
 import React, { useState, useEffect, useCallback } from 'react'
 import {
   Bell,
@@ -452,7 +453,7 @@ export function AdminBookingRemindersPage() {
                               ? 'bg-blue-100 text-blue-800'
                               : 'bg-emerald-100 text-emerald-800'
                           }`}>
-                            {rem.recipientRole}
+                            {formatRoleText(rem.recipientRole)}
                           </span>
                         </td>
 
@@ -583,7 +584,7 @@ export function AdminBookingRemindersPage() {
                           <div className="font-bold text-gray-900">
                             {rem.recipientId?.fullName || rem.metadata?.customerName || rem.metadata?.vendorName || 'Recipient'}
                           </div>
-                          <span className="text-xs text-gray-400">{rem.recipientRole}</span>
+                          <span className="text-xs text-gray-400">{formatRoleText(rem.recipientRole)}</span>
                         </td>
 
                         <td className="px-6 py-4">
@@ -1034,7 +1035,7 @@ export function AdminBookingRemindersPage() {
               <div className="grid grid-cols-2 gap-2 bg-gray-50 p-3 rounded-2xl border border-gray-100">
                 <div>
                   <span className="text-gray-400 block text-[10px]">Recipient Role</span>
-                  <span className="font-bold">{selectedFailedReminder.recipientRole}</span>
+                  <span className="font-bold">{formatRoleText(selectedFailedReminder.recipientRole)}</span>
                 </div>
                 <div>
                   <span className="text-gray-400 block text-[10px]">Attempts Executed</span>

@@ -1,3 +1,4 @@
+import { formatRoleText } from '../../constants/userRoles.js'
 import { useCallback, useEffect, useState } from 'react'
 import { motion, useReducedMotion } from 'framer-motion'
 import {
@@ -476,7 +477,7 @@ export function AdminIdentityVerificationsPage() {
                     </td>
                     <td className="px-4 py-3.5">
                       <span className="capitalize font-semibold text-slate-700 bg-slate-100 rounded-md px-2 py-0.5">
-                        {item.role}
+                        {formatRoleText(item.role)}
                       </span>
                     </td>
                     <td className="px-4 py-3.5">
@@ -615,7 +616,7 @@ export function AdminIdentityVerificationsPage() {
                 <h2 className="text-xl font-black text-slate-900">{selectedRecord.submittedName}</h2>
                 <div className="mt-1 flex items-center gap-2">
                   <StatusBadge status={selectedRecord.status} />
-                  <span className="text-xs font-semibold text-slate-500 capitalize">• {selectedRecord.role}</span>
+                  <span className="text-xs font-semibold text-slate-500 capitalize">• {formatRoleText(selectedRecord.role)}</span>
                 </div>
               </div>
               <button

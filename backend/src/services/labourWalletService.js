@@ -87,7 +87,7 @@ export async function checkLabourBookingEligibility({ labourId, bookingId, booki
   if (!result.isActive) {
     return {
       eligible: false,
-      reason: 'Labour wallet is suspended or inactive',
+      reason: 'Service Provider wallet is suspended or inactive',
       code: 'WALLET_INACTIVE',
       ...result,
     }
@@ -387,7 +387,7 @@ export async function settleCashBookingPayment({ bookingId, labourId = null, ses
   } else {
     const effectiveLabourId = labourId || booking.laborId || booking.acceptedLabourId
     if (!effectiveLabourId) {
-      throw new Error('No labourer assigned to booking for settlement')
+      throw new Error('No Service Provider assigned to booking for settlement')
     }
     lastResult = await settleSingleWorkerCashShare({
       booking,
@@ -652,7 +652,7 @@ export async function reverseCashBookingSettlement({ bookingId, reason = 'Admin 
   if (!booking) throw new Error('Booking not found')
 
   const labourId = booking.laborId || booking.acceptedLabourId
-  if (!labourId) throw new Error('No labourer associated with booking')
+  if (!labourId) throw new Error('No Service Provider associated with booking')
 
   const originalTx = await WalletTransaction.findOne({
     bookingId: booking._id,

@@ -99,7 +99,7 @@ export const updateLabourCashLimit = asyncHandler(async (req, res) => {
   if (labourCashLimit !== undefined) settings.labourCashLimit = Number(labourCashLimit)
   
   await settings.save()
-  return sendSuccess(res, { message: 'Labour cash limit updated', data: { settings: formatSettingsResponse(settings) } })
+  return sendSuccess(res, { message: 'Service Provider cash limit updated', data: { settings: formatSettingsResponse(settings) } })
 })
 
 

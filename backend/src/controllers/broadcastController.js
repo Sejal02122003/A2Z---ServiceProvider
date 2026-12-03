@@ -748,7 +748,7 @@ export const rejectBroadcast = asyncHandler(async (req, res) => {
       .then(({ emitToUser, getIo }) => {
         emitToUser(booking.userId, 'BOOKING_FAILED', {
           bookingId: booking._id,
-          reason: 'All available labourers declined',
+          reason: 'All available Service Providers declined',
         })
         const io = getIo()
         if (io) {

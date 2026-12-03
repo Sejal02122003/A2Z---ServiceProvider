@@ -483,7 +483,7 @@ export async function startBroadcastCycle(bookingId) {
   if (eligibleLaborers.length === 0) {
     console.warn(`[BROADCAST] Booking ${booking._id} FAILED: No laborers available in system`)
     await persistAudit()
-    await markBookingFailed(booking, 'No laborers available in system')
+    await markBookingFailed(booking, 'No Service Providers available in system')
     return
   }
 

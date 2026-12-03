@@ -290,7 +290,7 @@ export const getRequest = asyncHandler(async (req, res) => {
     for (const crew of request.preferredCrewIds) {
       const primaryService = crew.services?.[0]
       const categoryName = crew.category || 'General'
-      const serviceName = primaryService?.name || crew.category || 'Labour'
+      const serviceName = primaryService?.name || crew.category || 'Service Provider'
       const adminPrice = Number(primaryService?.adminPrice ?? primaryService?.price ?? 0)
 
       // Decorate crew object
@@ -330,7 +330,7 @@ export const getRequest = asyncHandler(async (req, res) => {
       const lineCatId = String(line.categoryId?._id || line.categoryId || '')
       const lineServId = String(line.serviceId?._id || line.serviceId || '')
       const servObj = lineServId ? serviceMap.get(lineServId) : null
-      const catName = line.categoryName || subcatMap.get(lineCatId) || catMap.get(lineCatId) || 'Labour'
+      const catName = line.categoryName || subcatMap.get(lineCatId) || catMap.get(lineCatId) || 'Service Provider'
       const servName = line.serviceName || servObj?.name || catName
       const adminPrice = Number(line.adminPrice || servObj?.basePrice || 0)
       const qty = Number(line.quantity) || 1
@@ -342,7 +342,7 @@ export const getRequest = asyncHandler(async (req, res) => {
         adminPricePerDay: adminPrice,
         totalPricePerDay: adminPrice * qty,
         totalPriceForDuration: adminPrice * qty * days,
-        labourers: Array(qty).fill({ labourName: 'Labourer', adminPrice })
+        labourers: Array(qty).fill({ labourName: 'Service Provider', adminPrice })
       })
     }
   }
@@ -352,7 +352,7 @@ export const getRequest = asyncHandler(async (req, res) => {
     const matchedBreakdown = serviceBreakdown[idx] || {}
     const lineCatId = String(line.categoryId?._id || line.categoryId || '')
     const lineServId = String(line.serviceId?._id || line.serviceId || '')
-    const catName = line.categoryName || subcatMap.get(lineCatId) || catMap.get(lineCatId) || matchedBreakdown.categoryName || 'Labour'
+    const catName = line.categoryName || subcatMap.get(lineCatId) || catMap.get(lineCatId) || matchedBreakdown.categoryName || 'Service Provider'
     const servObj = lineServId ? serviceMap.get(lineServId) : null
     const servName = line.serviceName || servObj?.name || matchedBreakdown.serviceName || catName
     const adminPrice = line.adminPrice || matchedBreakdown.adminPricePerDay || servObj?.basePrice || 0
@@ -567,7 +567,7 @@ export const mockPayRequest = asyncHandler(async (req, res) => {
       userCommissionAmount: request.userCommissionAmount || 0,
       gstTotal: request.taxAmount || 0,
       lines: (request.lines || []).map(l => ({
-        description: `Booking for ${l.quantity || 1}x Labour`,
+        description: `Booking for ${l.quantity || 1}x Service Provider`,
         categoryId: l.categoryId,
         billableUnits: l.quantity || 1,
         amount: (l.adminPrice || 500) * (l.quantity || 1)

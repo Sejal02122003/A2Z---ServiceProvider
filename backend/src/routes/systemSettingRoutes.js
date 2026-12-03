@@ -79,7 +79,7 @@ router.patch(
 router.patch(
   '/labour-cash-limit',
   [
-    body('labourCashLimit').isNumeric().withMessage('Labour cash limit is required'),
+    body('labourCashLimit').isNumeric().withMessage('Service Provider cash limit is required'),
   ],
   validateRequest,
   settings.updateLabourCashLimit,

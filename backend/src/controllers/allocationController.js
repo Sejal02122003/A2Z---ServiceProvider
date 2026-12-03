@@ -76,7 +76,7 @@ export const replaceAssignmentAdmin = asyncHandler(async (req, res) => {
   await old.save()
 
   const labour = await User.findOne({ _id: newLabourId, role: USER_ROLES.LABOUR })
-  if (!labour) return sendError(res, { message: 'Labour not found', statusCode: HTTP_STATUS.NOT_FOUND })
+  if (!labour) return sendError(res, { message: 'Service Provider not found', statusCode: HTTP_STATUS.NOT_FOUND })
 
   const assignment = await Assignment.create({
     allocationId: old.allocationId,

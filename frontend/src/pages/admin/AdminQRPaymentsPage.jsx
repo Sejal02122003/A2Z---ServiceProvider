@@ -660,7 +660,7 @@ export function AdminQRPaymentsPage() {
                     maxLength={100}
                     value={displayName}
                     onChange={(e) => setDisplayName(e.target.value)}
-                    placeholder="e.g. A2Z Services Operations / Labour Chowck"
+                    placeholder="e.g. A2Z Services Operations"
                     className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-[#015F6C]/20 focus:border-[#015F6C] font-semibold text-slate-800"
                   />
                   <p className="text-[11px] text-slate-400">

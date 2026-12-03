@@ -201,12 +201,12 @@ export const assignLabourerManually = asyncHandler(async (req, res) => {
   const { laborId } = req.body
 
   if (!laborId) {
-    return sendError(res, { message: 'Labour ID is required', statusCode: HTTP_STATUS.BAD_REQUEST })
+    return sendError(res, { message: 'Service Provider ID is required', statusCode: HTTP_STATUS.BAD_REQUEST })
   }
 
   const labourer = await User.findById(laborId)
   if (!labourer || !['labour', 'contractor'].includes(labourer.role)) {
-    return sendError(res, { message: 'Valid labourer is required', statusCode: HTTP_STATUS.BAD_REQUEST })
+    return sendError(res, { message: 'Valid Service Provider is required', statusCode: HTTP_STATUS.BAD_REQUEST })
   }
 
   const booking = await Booking.findById(id)
@@ -215,7 +215,7 @@ export const assignLabourerManually = asyncHandler(async (req, res) => {
   }
 
   if (['COMPLETED', 'CANCELLED', 'REFUNDED'].includes(booking.status)) {
-    return sendError(res, { message: 'Cannot assign labourer to a completed or cancelled booking', statusCode: HTTP_STATUS.BAD_REQUEST })
+    return sendError(res, { message: 'Cannot assign Service Provider to a completed or cancelled booking', statusCode: HTTP_STATUS.BAD_REQUEST })
   }
 
   booking.laborId = laborId
@@ -248,7 +248,7 @@ export const assignLabourerManually = asyncHandler(async (req, res) => {
     .populate('serviceId', 'name basePrice')
     .lean()
 
-  return sendSuccess(res, { message: 'Labourer assigned manually successfully', data: { booking: updatedBooking } })
+  return sendSuccess(res, { message: 'Service Provider assigned manually successfully', data: { booking: updatedBooking } })
 })
 
 

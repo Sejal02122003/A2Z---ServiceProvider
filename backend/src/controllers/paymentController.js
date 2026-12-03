@@ -235,7 +235,7 @@ export const verifyPayment = asyncHandler(async (req, res) => {
           subtotal: baseAmount || 0,
           gstTotal: request.taxAmount || 0,
           lines: (request.lines || []).map(l => ({
-            description: `Booking for ${l.quantity || 1}x Labour`,
+            description: `Booking for ${l.quantity || 1}x Service Provider`,
             categoryId: l.categoryId,
             billableUnits: l.quantity || 1,
             amount: (l.adminPrice || 500) * (l.quantity || 1)

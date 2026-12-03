@@ -33,3 +33,8 @@ export const KYC_STATUS = {
   FAILED: 'failed',
 }
 
+
+/** Display text for a raw role value from the API (the stored value stays 'labour') */
+export function formatRoleText(role) {
+  return String(role).toLowerCase() === USER_ROLES.LABOUR ? ROLE_LABELS[USER_ROLES.LABOUR] : role
+}

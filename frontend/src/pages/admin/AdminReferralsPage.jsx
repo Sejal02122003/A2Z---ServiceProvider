@@ -1,3 +1,4 @@
+import { formatRoleText } from '../../constants/userRoles.js'
 import { useCallback, useEffect, useState } from 'react'
 import { Download, Loader2, RefreshCw, Save, Search, X } from 'lucide-react'
 import { adminReferralApi } from '../../api/referralApi.js'
@@ -252,7 +253,7 @@ function Person({ title, person, onBlock }) {
       {person ? (
         <>
           <p className="text-sm font-bold text-slate-900">{person.fullName || 'No name'}</p>
-          <p className="text-xs text-slate-500">{person.phone} · {person.role}{person.isActive === false ? ' · inactive' : ''}</p>
+          <p className="text-xs text-slate-500">{person.phone} · {formatRoleText(person.role)}{person.isActive === false ? ' · inactive' : ''}</p>
           {onBlock ? (
             <button type="button" onClick={() => onBlock(person)} className="mt-2 text-xs font-bold text-rose-600 underline">
               {person.referralBlocked ? 'Unblock referrer' : 'Block referrer'}
@@ -370,7 +371,7 @@ function Detail({ id, onClose, onChanged, notify }) {
                 <div key={b._id} className="mb-2 rounded-xl border border-slate-200 p-3 text-xs text-slate-600">
                   <p className="font-bold text-slate-800">#{String(b._id).slice(-6).toUpperCase()} · {b.serviceName || 'Service'} · {inr(b.basePrice)}</p>
                   <p>{b.status} · {b.paymentMethod} · {b.paymentStatus}</p>
-                  <p>Completed by {b.completedBy?.role || 'unknown'}{b.paymentMethod === 'CASH' ? ` · cash confirmed by ${b.cashConfirmedBy?.role || 'unknown'}` : ''}</p>
+                  <p>Completed by {formatRoleText(b.completedBy?.role || 'unknown')}{b.paymentMethod === 'CASH' ? ` · cash confirmed by ${formatRoleText(b.cashConfirmedBy?.role || 'unknown')}` : ''}</p>
                 </div>
               ))}
             </div>
