@@ -1,14 +1,17 @@
-import { useMemo } from 'react'
+import { useMemo, useState } from 'react'
 import { Sparkles, Flame, ChevronRight, Tag } from 'lucide-react'
 import { getCategoryImageUrl, onCategoryImgError } from '../../../lib/labourCategoryDisplay.js'
 import { getServiceOfferDetails } from '../../../lib/serviceOfferUtils.js'
 import { ServiceOfferBadge } from '../services/ServiceOfferBadge.jsx'
+import { AllOffersSheet } from './AllOffersSheet.jsx'
 
 /**
  * Promotional Service Offers Carousel on User Home Screen.
  * Displays all services that have active discounts and deals.
  */
 export function IndividualHomeServiceOffers({ tradeGroups, loading, specialOffer = null, onSelectService }) {
+  const [showAll, setShowAll] = useState(false)
+
   // Extract all services across groups & categories that have active offers
   const offeredServices = useMemo(() => {
     if (!tradeGroups || !Array.isArray(tradeGroups)) return []
@@ -32,7 +35,7 @@ export function IndividualHomeServiceOffers({ tradeGroups, loading, specialOffer
     }
 
     // Sort by highest percentage or savings
-    return list.sort((a, b) => (b.offer.discountValue || 0) - (a.offer.discountValue || 0)).slice(0, 10)
+    return list.sort((a, b) => (b.offer.discountValue || 0) - (a.offer.discountValue || 0))
   }, [tradeGroups, specialOffer])
 
   if (loading || offeredServices.length === 0) return null
@@ -58,10 +61,18 @@ export function IndividualHomeServiceOffers({ tradeGroups, loading, specialOffer
               : 'Limited time discounted prices on top services'}
           </p>
         </div>
+        <button
+          type="button"
+          onClick={() => setShowAll(true)}
+          className="flex shrink-0 items-center gap-0.5 text-xs font-bold text-brand"
+        >
+          View all
+          <ChevronRight className="h-3.5 w-3.5" aria-hidden />
+        </button>
       </div>
 
       <div className="-mx-4 flex snap-x snap-mandatory gap-3.5 overflow-x-auto px-4 pb-2 scrollbar-none [&::-webkit-scrollbar]:hidden">
-        {offeredServices.map((item) => {
+        {offeredServices.slice(0, 10).map((item) => {
           const { offer, parentCat } = item
           const imgUrl = item.iconUrl 
             ? getCategoryImageUrl({ name: item.name, imageUrl: item.iconUrl })
@@ -129,6 +140,13 @@ export function IndividualHomeServiceOffers({ tradeGroups, loading, specialOffer
           )
         })}
       </div>
+
+      <AllOffersSheet
+        open={showAll}
+        onClose={() => setShowAll(false)}
+        offers={offeredServices}
+        onSelectService={onSelectService}
+      />
     </section>
   )
 }
