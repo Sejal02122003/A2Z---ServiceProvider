@@ -376,9 +376,13 @@ export function AppKycPage() {
               <input
                 id="pan"
                 autoComplete="off"
+                autoCorrect="off"
+                autoCapitalize="characters"
+                spellCheck={false}
+                maxLength={10}
                 placeholder="ABCDE1234F"
                 value={pan}
-                onChange={(e) => setPan(normalizePan(e.target.value))}
+                onChange={(e) => setPan(e.target.value)}
                 className="w-full rounded-xl border border-slate-200 bg-white px-3 py-3 font-mono text-lg font-semibold uppercase tracking-[0.18em] text-slate-900 outline-none focus:ring-2 focus:ring-violet-400/40"
               />
               <p className={`mt-1 text-right text-xs font-bold ${pan && !panValid ? 'text-rose-500' : 'text-slate-400'}`}>

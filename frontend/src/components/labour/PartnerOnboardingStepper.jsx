@@ -1557,7 +1557,11 @@ export function PartnerOnboardingStepper({ onFinish }) {
                           type="text"
                           maxLength={10}
                           value={panInput}
-                          onChange={(e) => setPanInput(e.target.value.toUpperCase())}
+                          onChange={(e) => setPanInput(e.target.value)}
+                          autoComplete="off"
+                          autoCorrect="off"
+                          autoCapitalize="characters"
+                          spellCheck={false}
                           placeholder={step2?.panMasked ? `Saved: ${step2.panMasked} (Enter 10 chars only if modifying)` : 'e.g. ABCDE1234F'}
                           className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-mono font-bold tracking-wider text-slate-800 uppercase outline-none focus:border-brand"
                         />
