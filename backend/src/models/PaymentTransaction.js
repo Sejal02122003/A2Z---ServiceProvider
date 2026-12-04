@@ -69,7 +69,7 @@ const paymentTransactionSchema = new mongoose.Schema(
     },
     purpose: {
       type: String,
-      enum: ['BOOKING', 'WALLET_CLEARANCE', 'INVOICE', 'SUBSCRIPTION', 'WORKFORCE_REQUEST', 'TRIAL_PENALTY', 'WALLET_TOPUP', 'CANCELLATION_PENALTY'],
+      enum: ['BOOKING', 'WALLET_CLEARANCE', 'INVOICE', 'SUBSCRIPTION', 'WORKFORCE_REQUEST', 'TRIAL_PENALTY', 'WALLET_TOPUP', 'CANCELLATION_PENALTY', 'WELCOME_KIT'],
       required: true,
     },
   },

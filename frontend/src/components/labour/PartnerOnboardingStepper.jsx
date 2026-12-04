@@ -55,11 +55,12 @@ import {
   fetchAvailableTrialSlots,
   submitPartnerApplication,
   schedulePartnerTrialSlot,
-  completePartnerTrial,
   submitWelcomeKitPayment,
   submitWelcomeKitAddress,
   confirmWelcomeKitReceipt,
 } from '../../api/partnerOnboardingApi.js'
+import { paymentsApi } from '../../api/paymentsApi.js'
+import { payWithRazorpay } from '../../lib/razorpayCheckout.js'
 import { submitLabourKycDocuments } from '../../api/userKycApi.js'
 import { fetchLabourCategoriesGrouped } from '../../api/labourCategoriesApi.js'
 import { uploadMedia, uploadDocument } from '../../api/uploadApi.js'
@@ -717,20 +718,6 @@ export function PartnerOnboardingStepper({ onFinish }) {
     }
   }
 
-  // Step 4: Simulate / Complete Trial Evaluation
-  const handleCompleteTrialEvaluation = async () => {
-    try {
-      setSubmitting(true)
-      await completePartnerTrial('Practical trial evaluation completed. Candidate verified.')
-      showToast('success', '🎉 Trial evaluated! Joining confirmed. Please proceed to Welcome Kit.')
-      await loadStatus()
-    } catch (err) {
-      showToast('error', err?.message || 'Failed to evaluate trial')
-    } finally {
-      setSubmitting(false)
-    }
-  }
-
   // Step 4: Welcome Kit Payment
   const handleBillFileUpload = async (e) => {
     const file = e.target.files?.[0]
@@ -768,7 +755,19 @@ export function PartnerOnboardingStepper({ onFinish }) {
 
     try {
       setSubmitting(true)
+      let razorpayProof = {}
+      if (paymentTab === 'ONLINE') {
+        const init = await paymentsApi.initPayment({ amount: kitFee, purpose: 'WELCOME_KIT' })
+        razorpayProof = await payWithRazorpay({
+          order: init.data?.order,
+          keyId: init.data?.keyId,
+          description: 'Welcome Kit fee',
+          user,
+        })
+        if (!razorpayProof) return // checkout closed without paying
+      }
       await submitWelcomeKitPayment({
+        ...razorpayProof,
         paymentMethod: paymentTab,
         paymentReceiptUrl: billReceiptUrl,
         paymentNotes,
@@ -3261,7 +3260,7 @@ export function PartnerOnboardingStepper({ onFinish }) {
                                 </button>
                               </div>
                             </div>
-                          ) : (
+                          ) : kitStatus === 'DISPATCHED' && (
                             <div className="space-y-2 pt-1">
                               <button
                                 type="button"

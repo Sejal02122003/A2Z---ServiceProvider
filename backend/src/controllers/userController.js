@@ -1,5 +1,7 @@
 import mongoose from 'mongoose'
 import { User } from '../models/User.js'
+import { PaymentTransaction } from '../models/PaymentTransaction.js'
+import { verifyPaymentSignature } from '../services/paymentService.js'
 import { Zone } from '../models/Zone.js'
 import { SystemSetting } from '../models/SystemSetting.js'
 import { LabourCategory } from '../models/LabourCategory.js'
@@ -1979,38 +1981,6 @@ export const schedulePartnerTrialSlot = asyncHandler(async (req, res) => {
 })
 
 /**
- * POST /api/users/me/trial-complete
- * Mark trial slot evaluation passed / completed
- */
-export const completePartnerTrial = asyncHandler(async (req, res) => {
-  const user = await User.findById(req.user._id)
-  if (!user) {
-    return sendError(res, { message: 'User not found', statusCode: HTTP_STATUS.NOT_FOUND })
-  }
-
-  user.labourProfile = user.labourProfile || {}
-  const existingSlot = user.labourProfile.trialSlot || {}
-  user.labourProfile.trialSlot = {
-    ...existingSlot,
-    status: 'COMPLETED',
-    completedAt: new Date(),
-    notes: req.body.notes || 'Evaluation completed successfully',
-  }
-  user.vendorStatus = 'CONFIRMED'
-
-  await user.save()
-
-  return sendSuccess(res, {
-    message: 'Trial evaluation completed and account activated!',
-    data: {
-      trialSlot: user.labourProfile.trialSlot,
-      vendorStatus: user.vendorStatus,
-      user: user.toSafeObject(),
-    },
-  })
-})
-
-/**
  * POST /api/users/me/welcome-kit/payment
  * Submit payment for welcome kit (online confirmation or offline bill screenshot upload)
  */
@@ -2041,6 +2011,28 @@ export const submitPartnerWelcomeKitPayment = asyncHandler(async (req, res) => {
 
   const isOnline = paymentMethod === 'ONLINE'
   user.welcomeKit = user.welcomeKit || {}
+
+  if (['PAID', 'READY_FOR_DISPATCH', 'DISPATCHED', 'DELIVERED'].includes(user.welcomeKit.status)) {
+    return sendError(res, { message: 'Welcome kit fee is already paid', statusCode: HTTP_STATUS.BAD_REQUEST })
+  }
+
+  // Online counts as paid only with a verified Razorpay payment for this partner's own kit order
+  let onlineTx = null
+  if (isOnline) {
+    const { razorpayOrderId, razorpayPaymentId, razorpaySignature } = req.body
+    onlineTx = razorpayOrderId
+      ? await PaymentTransaction.findOne({ razorpayOrderId: String(razorpayOrderId), userId: user._id, purpose: 'WELCOME_KIT' })
+      : null
+    if (!onlineTx || !verifyPaymentSignature(onlineTx.razorpayOrderId, razorpayPaymentId, razorpaySignature)) {
+      return sendError(res, { message: 'Payment verification failed', statusCode: HTTP_STATUS.BAD_REQUEST, code: 'PAYMENT_NOT_VERIFIED' })
+    }
+    onlineTx.razorpayPaymentId = razorpayPaymentId
+    onlineTx.razorpaySignature = razorpaySignature
+    onlineTx.status = 'CAPTURED'
+    await onlineTx.save()
+  } else if (!String(paymentReceiptUrl || '').trim()) {
+    return sendError(res, { message: 'Please upload the payment slip', statusCode: HTTP_STATUS.BAD_REQUEST, code: 'SLIP_REQUIRED' })
+  }
   user.welcomeKit.paymentMethod = isOnline ? 'ONLINE' : 'OFFLINE'
   user.welcomeKit.status = isOnline ? 'PAID' : 'PAYMENT_SUBMITTED'
   user.welcomeKit.paymentReceiptUrl = paymentReceiptUrl || user.welcomeKit.paymentReceiptUrl || ''
@@ -2048,7 +2040,7 @@ export const submitPartnerWelcomeKitPayment = asyncHandler(async (req, res) => {
   user.welcomeKit.paymentRejectionReason = '' // Clear any previous rejection
   user.welcomeKit.paidAt = new Date()
   // Lock in the fee that applied when this partner paid; later fee changes don't alter it
-  user.welcomeKit.paymentAmount = await getCurrentWelcomeKitFee()
+  user.welcomeKit.paymentAmount = onlineTx ? onlineTx.amount : await getCurrentWelcomeKitFee()
 
   if (deliveryAddress) user.welcomeKit.deliveryAddress = String(deliveryAddress).trim()
   if (deliveryCity) user.welcomeKit.deliveryCity = String(deliveryCity).trim()
@@ -2062,7 +2054,7 @@ export const submitPartnerWelcomeKitPayment = asyncHandler(async (req, res) => {
     performedByRole: user.role,
     timestamp: new Date(),
     details: isOnline
-      ? 'Welcome kit fee paid online successfully.'
+      ? `Welcome kit fee paid online via Razorpay (${onlineTx.razorpayPaymentId || onlineTx.razorpayOrderId}).`
       : 'Offline payment slip screenshot uploaded for admin verification.',
   })
 
@@ -2907,6 +2899,13 @@ export const confirmPartnerWelcomeKitReceipt = asyncHandler(async (req, res) => 
   }
 
   user.welcomeKit = user.welcomeKit || {}
+  if (user.welcomeKit.status !== 'DISPATCHED') {
+    return sendError(res, {
+      message: 'You can confirm receipt only after your welcome kit has been dispatched.',
+      statusCode: HTTP_STATUS.BAD_REQUEST,
+      code: 'KIT_NOT_DISPATCHED',
+    })
+  }
   user.welcomeKit.isReceived = true
   user.welcomeKit.status = 'DELIVERED'
   user.welcomeKit.uniformIssued = true

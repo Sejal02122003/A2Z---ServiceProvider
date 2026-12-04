@@ -71,22 +71,14 @@ export async function schedulePartnerTrialSlot(payload) {
 }
 
 /**
- * Complete Partner Trial evaluation (marks passed / joining confirmed)
- */
-export async function completePartnerTrial(notes) {
-  const json = await apiRequest('/users/me/trial-complete', {
-    method: 'POST',
-    body: { notes },
-  })
-  return json.data
-}
-
-/**
  * Submit Welcome Kit Payment (Online / Offline with bill upload)
  * @param {{
  *   paymentMethod: 'ONLINE' | 'OFFLINE',
  *   paymentReceiptUrl?: string,
  *   paymentNotes?: string,
+ *   razorpayOrderId?: string,
+ *   razorpayPaymentId?: string,
+ *   razorpaySignature?: string,
  *   deliveryAddress?: string,
  *   deliveryCity?: string,
  *   deliveryPincode?: string

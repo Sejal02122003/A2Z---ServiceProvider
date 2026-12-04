@@ -54,6 +54,19 @@ export const initPayment = asyncHandler(async (req, res) => {
     }
   }
 
+  // Welcome kit fee is set by the admin, never by the app
+  if (purpose === 'WELCOME_KIT') {
+    if (req.user.labourProfile?.kycStatus !== 'verified') {
+      return sendError(res, { message: 'Welcome Kit step is locked. Please wait for KYC verification first.', statusCode: HTTP_STATUS.BAD_REQUEST })
+    }
+    if (['PAID', 'READY_FOR_DISPATCH', 'DISPATCHED', 'DELIVERED'].includes(req.user.welcomeKit?.status)) {
+      return sendError(res, { message: 'Welcome kit fee is already paid', statusCode: HTTP_STATUS.BAD_REQUEST })
+    }
+    const { SystemSetting } = await import('../models/SystemSetting.js')
+    const settings = await SystemSetting.findOne({ configKey: 'master_config' }).select('welcomeKitFee').lean()
+    payableAmount = Number(settings?.welcomeKitFee ?? 999)
+  }
+
   // Generate Razorpay Order
   const receiptId = `rcpt_${req.user._id.toString().slice(-4)}_${Date.now().toString().slice(-4)}`
   const order = await createOrder(payableAmount, 'INR', receiptId)
@@ -71,7 +84,7 @@ export const initPayment = asyncHandler(async (req, res) => {
     status: 'CREATED'
   })
 
-  return sendSuccess(res, { data: { order, paymentTransactionId: pTx._id } })
+  return sendSuccess(res, { data: { order, paymentTransactionId: pTx._id, keyId: process.env.RAZORPAY_KEY_ID } })
 })
 
 export const verifyPayment = asyncHandler(async (req, res) => {

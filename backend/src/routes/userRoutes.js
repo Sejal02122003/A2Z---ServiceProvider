@@ -154,12 +154,6 @@ router.patch(
 )
 
 router.post(
-  '/me/trial-complete',
-  restrictTo(USER_ROLES.LABOUR, USER_ROLES.CONTRACTOR),
-  user.completePartnerTrial,
-)
-
-router.post(
   '/me/welcome-kit/payment',
   restrictTo(USER_ROLES.LABOUR, USER_ROLES.CONTRACTOR),
   user.submitPartnerWelcomeKitPayment,
