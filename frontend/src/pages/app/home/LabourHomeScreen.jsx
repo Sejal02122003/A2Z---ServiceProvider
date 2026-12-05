@@ -341,7 +341,8 @@ export function LabourHomeScreen({ user }) {
     } else {
       syncStatus(null)
     }
-  }, [user, online, isScheduleOffline])
+    // appLocation: re-send GPS once the provider grants location after this screen has already loaded
+  }, [user, online, isScheduleOffline, appLocation])
 
   const firstName = user?.fullName?.split(/\s/)?.[0]
   const greeting = getTimeGreeting()
