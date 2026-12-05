@@ -4,6 +4,7 @@ import { LabourService } from '../models/LabourService.js'
 import { ServicePackage } from '../models/ServicePackage.js'
 import { SystemSetting } from '../models/SystemSetting.js'
 import { Zone } from '../models/Zone.js'
+import { isValidCoords, resolveBookingZone } from '../utils/zoneGeo.js'
 import { Wallet } from '../models/Wallet.js'
 import { AdminWallet } from '../models/AdminWallet.js'
 import { Invoice } from '../models/Invoice.js'
@@ -565,19 +566,13 @@ export const createBooking = asyncHandler(async (req, res) => {
   const parsedLng = parseFloat(lng)
   const parsedLat = parseFloat(lat)
 
-  // Enforce Zone matching
-  const activeZones = await Zone.find({ isActive: true })
-  let matchingZone = null
-  if (activeZones.length > 0) {
-    const normalizedLocation = locationText.toLowerCase()
-    matchingZone = activeZones.find(z =>
-      normalizedLocation.includes(z.city.toLowerCase()) ||
-      (z.name && normalizedLocation.includes(z.name.toLowerCase()))
-    )
-    if (!matchingZone && activeZones.length === 1) {
-      matchingZone = activeZones[0]
-    }
+  if (!isValidCoords(parsedLat, parsedLng)) {
+    return sendError(res, { message: 'Please select your exact service location on the map.', statusCode: HTTP_STATUS.BAD_REQUEST })
   }
+
+  // Enforce Zone matching: by coordinates for zones with a boundary, by address text otherwise
+  const activeZones = await Zone.find({ isActive: true })
+  const matchingZone = resolveBookingZone(activeZones, { lat: parsedLat, lng: parsedLng, locationText })
 
   if (activeZones.length > 0 && !matchingZone) {
     return sendError(res, { message: 'We currently do not provide service in this area (Zone not found).', statusCode: HTTP_STATUS.BAD_REQUEST })

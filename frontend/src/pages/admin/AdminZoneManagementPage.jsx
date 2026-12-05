@@ -104,6 +104,9 @@ function ZoneModal({ open, zone, onClose, onSaved }) {
   const [stateIso, setStateIso] = useState('')
   const [cityName, setCityName] = useState('')
   const [isActive, setIsActive] = useState(true)
+  const [centerLat, setCenterLat] = useState('')
+  const [centerLng, setCenterLng] = useState('')
+  const [radiusKm, setRadiusKm] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
 
@@ -136,6 +139,9 @@ function ZoneModal({ open, zone, onClose, onSaved }) {
       
       setCityName(zone?.city || '')
       setIsActive(zone?.isActive ?? true)
+      setCenterLat(zone?.center?.lat ?? '')
+      setCenterLng(zone?.center?.lng ?? '')
+      setRadiusKm(zone?.radiusKm ?? '')
       setError('')
     }
   }, [open, zone])
@@ -153,7 +159,16 @@ function ZoneModal({ open, zone, onClose, onSaved }) {
       return
     }
 
+    const boundary = [centerLat, centerLng, radiusKm].map((v) => String(v).trim())
+    const hasBoundary = boundary.every(Boolean)
+    if (!hasBoundary && boundary.some(Boolean)) {
+      setError('Fill latitude, longitude and radius together, or leave all three empty.')
+      return
+    }
+
     const payload = {
+      center: hasBoundary ? { lat: Number(centerLat), lng: Number(centerLng) } : null,
+      radiusKm: hasBoundary ? Number(radiusKm) : null,
       name: name.trim(),
       country: countryName,
       state: stName,
@@ -263,6 +278,34 @@ function ZoneModal({ open, zone, onClose, onSaved }) {
             </div>
           </div>
 
+          {/* BOUNDARY */}
+          <div className="space-y-4 pt-4 border-t border-slate-100">
+            <h4 className="text-xs font-bold uppercase tracking-wider text-slate-400">Service Boundary</h4>
+            <p className="text-xs text-slate-500">
+              Bookings are placed in this zone only when their map location falls inside this circle.
+              Without it, the zone is matched by the city or zone name typed in the address.
+            </p>
+            <div className="grid grid-cols-3 gap-4">
+              {[
+                ['Center Latitude', centerLat, setCenterLat, 'e.g. 22.7196'],
+                ['Center Longitude', centerLng, setCenterLng, 'e.g. 75.8577'],
+                ['Radius (km)', radiusKm, setRadiusKm, 'e.g. 25'],
+              ].map(([label, value, setValue, placeholder]) => (
+                <div key={label}>
+                  <label className="mb-1 block text-[11px] font-bold uppercase text-slate-500">{label}</label>
+                  <input
+                    type="number"
+                    step="any"
+                    value={value}
+                    onChange={e => setValue(e.target.value)}
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-brand/35 bg-white text-slate-900"
+                    placeholder={placeholder}
+                  />
+                </div>
+              ))}
+            </div>
+          </div>
+
           {/* STATUS */}
           <div className="space-y-4 pt-4 border-t border-slate-100">
             <h4 className="text-xs font-bold uppercase tracking-wider text-slate-400">Status</h4>
@@ -300,7 +343,7 @@ function ZoneModal({ open, zone, onClose, onSaved }) {
               Cancel
             </button>
             <AppPrimaryButton type="submit" disabled={busy} className="!w-auto px-6">
-              {busy ? 'Saving...' : 'Create Zone'}
+              {busy ? 'Saving...' : zone ? 'Save Zone' : 'Create Zone'}
             </AppPrimaryButton>
           </div>
         </form>

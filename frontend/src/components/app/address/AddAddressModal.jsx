@@ -72,7 +72,8 @@ export function AddAddressModal({
   // Sync state if initialAddress changes
   useEffect(() => {
     if (initialAddress) {
-      setCoords({ lat: initialAddress.lat, lng: initialAddress.lng })
+      // Older addresses may have no coordinates; give the map a starting point to adjust from
+      setCoords({ lat: initialAddress.lat || 22.7196, lng: initialAddress.lng || 75.8577 })
       setAreaName(initialAddress.areaName || initialAddress.locationText?.split(',')[0] || '')
       setLocationText(initialAddress.locationText || '')
       setCity(initialAddress.city || '')

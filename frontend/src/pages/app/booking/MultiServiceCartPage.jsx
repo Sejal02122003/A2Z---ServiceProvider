@@ -25,6 +25,7 @@ import { useAuth } from '../../../hooks/useAuth.js'
 import { bookingsApi } from '../../../api/bookingsApi.js'
 import { paymentsApi } from '../../../api/paymentsApi.js'
 import { readAppUserLocation } from '../../../lib/appUserLocationStorage.js'
+import { ensureCoords, LOCATION_NOT_FOUND_MESSAGE } from '../../../lib/geocodeAddress.js'
 import { GlassPanel } from '../../../components/ui/GlassPanel.jsx'
 import { MinimumBookingAlert } from '../../../components/app/booking/MinimumBookingAlert.jsx'
 import { getCategoryImageUrl, onCategoryImgError } from '../../../lib/labourCategoryDisplay.js'
@@ -117,7 +118,8 @@ export function MultiServiceCartPage() {
       setLocationText(realUser.savedAddress.text)
     }
 
-    if (saved?.lat && saved?.lng) {
+    // Coordinates must come from the same source as the address text
+    if (saved?.address) {
       setCoordinates({ lat: saved.lat, lng: saved.lng })
     } else if (realUser?.savedAddress?.lat && realUser?.savedAddress?.lng) {
       setCoordinates({ lat: realUser.savedAddress.lat, lng: realUser.savedAddress.lng })
@@ -142,8 +144,8 @@ export function MultiServiceCartPage() {
         quantity: it.quantity || 1,
         hours: it.hours || 1,
       })),
-      lat: coordinates.lat || 28.6139,
-      lng: coordinates.lng || 77.2090,
+      lat: coordinates.lat || undefined,
+      lng: coordinates.lng || undefined,
       useWallet,
     }
 
@@ -234,6 +236,13 @@ export function MultiServiceCartPage() {
     setIsSubmitting(true)
 
     try {
+      const coords = await ensureCoords(locationText, coordinates.lat, coordinates.lng)
+      if (!coords) {
+        setSubmitError(LOCATION_NOT_FOUND_MESSAGE)
+        setIsSubmitting(false)
+        return
+      }
+
       const payload = {
         items: cartItems.map((it) => ({
           serviceId: it.serviceId,
@@ -251,8 +260,8 @@ export function MultiServiceCartPage() {
         scheduledAt: bookingType === 'SCHEDULED' ? scheduledDate : undefined,
         timeSlot: bookingType === 'SCHEDULED' ? timeSlot : 'INSTANT',
         locationText: locationText.trim(),
-        lat: coordinates.lat || 28.6139,
-        lng: coordinates.lng || 77.2090,
+        lat: coords.lat,
+        lng: coords.lng,
         // WALLET only when the allowed wallet share covers the whole bill. Otherwise Cash / Online as chosen.
         paymentMethod: walletCoversBill ? 'WALLET' : (paymentMethod === 'WALLET' ? 'CASH' : paymentMethod),
         useWallet: walletActive,
@@ -1025,9 +1034,7 @@ export function MultiServiceCartPage() {
               ? `${saved.addressDetails}, ${saved.locationText}`
               : saved.locationText || saved.address || ''
             setLocationText(display)
-            if (saved.lat && saved.lng) {
-              setCoordinates({ lat: saved.lat, lng: saved.lng })
-            }
+            setCoordinates({ lat: saved.lat || null, lng: saved.lng || null })
           }
         }}
       />

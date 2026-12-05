@@ -75,6 +75,7 @@ import {
   writeBookingDraft,
 } from '../../../lib/individualBookingDraft.js'
 import { readAppUserLocation, writeAppUserLocation } from '../../../lib/appUserLocationStorage.js'
+import { ensureCoords, LOCATION_NOT_FOUND_MESSAGE } from '../../../lib/geocodeAddress.js'
 import {
   APP_HOME_LOCATION,
   BOOKING_FLOW_PATH,
@@ -315,8 +316,8 @@ export function IndividualBookingFlowPage() {
       if (loc && (loc.address || loc.city)) {
         syncDraft({
           address: loc.address || loc.city,
-          lat: loc.lat || 28.6139,
-          lng: loc.lng || 77.2090,
+          lat: loc.lat || null,
+          lng: loc.lng || null,
         })
       }
     }
@@ -1153,9 +1154,15 @@ export function IndividualBookingFlowPage() {
       navigate('/auth', { replace: true, state: { from: location.pathname + location.search } })
       return
     }
-    writeAppUserLocation({ address: draft.address.trim(), lat: draft.lat, lng: draft.lng })
-
     try {
+      const coords = await ensureCoords(draft.address, draft.lat, draft.lng)
+      if (!coords) {
+        setFormError(LOCATION_NOT_FOUND_MESSAGE)
+        goStep('details')
+        return
+      }
+      writeAppUserLocation({ address: draft.address.trim(), ...coords })
+
       const uploadedImageUrls = []
       for (const file of imageFiles) {
         const res = await uploadMedia(file, 'job-posters')
@@ -1173,8 +1180,8 @@ export function IndividualBookingFlowPage() {
         packageId: draft.packageId || packageIdParam || undefined,
         type: draft.bookingType === 'scheduled' ? 'SCHEDULED' : 'INSTANT',
         locationText: draft.address.trim(),
-        lat: draft.lat || 28.6139,
-        lng: draft.lng || 77.2090,
+        lat: coords.lat,
+        lng: coords.lng,
         // WALLET only when the allowed wallet share covers the whole bill. Otherwise Cash / Online as chosen.
         paymentMethod: walletCoversBill
           ? 'WALLET'
@@ -2481,7 +2488,7 @@ export function IndividualBookingFlowPage() {
                   ref={inputRef}
                   type="text"
                   value={draft.address || ''}
-                  onChange={(e) => syncDraft({ address: e.target.value })}
+                  onChange={(e) => syncDraft({ address: e.target.value, lat: null, lng: null })}
                   placeholder="House, street, area, city"
                   className="w-full rounded-xl border border-slate-200 px-4 py-3 text-sm font-semibold text-slate-900 outline-none transition focus:border-brand focus:ring-2 focus:ring-brand/20"
                 />

@@ -121,8 +121,9 @@ export function PackageDetailsPage() {
       durationKind: 'few_hours',
       hours: pkg.estimatedDurationMins ? parseFloat((pkg.estimatedDurationMins / 60).toFixed(1)) : 1,
       address: currentDraft.address || userLoc.address || userLoc.city || '',
-      lat: currentDraft.lat || userLoc.lat || 28.6139,
-      lng: currentDraft.lng || userLoc.lng || 77.2090,
+      // Coordinates must come from the same source as the address text
+      lat: (currentDraft.address ? currentDraft.lat : userLoc.lat) || null,
+      lng: (currentDraft.address ? currentDraft.lng : userLoc.lng) || null,
       serviceDate: currentDraft.serviceDate || today,
       timeSlot: currentDraft.timeSlot || (bookingMode === 'scheduled' ? timeStr : ''),
     })

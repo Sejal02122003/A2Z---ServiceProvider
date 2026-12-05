@@ -1,6 +1,8 @@
 // Helpers to keep bookings zone-wise: a booking is only offered to providers in the same zone.
-// Zones are city based (see Zone model), so a provider's zone is resolved from the best data we hold:
-// 1) trial slot zone, 2) welcome-kit / saved address city, 3) saved address text.
+// A provider's zone is resolved from the best data we hold:
+// 1) GPS inside a zone boundary, 2) trial slot zone, 3) saved address city, 4) saved address text.
+
+import { findZoneByCoords } from './zoneGeo.js'
 
 const norm = (v) => String(v || '').trim().toLowerCase()
 
@@ -16,7 +18,14 @@ function textMatchesZone(text, zone) {
 export function resolveProviderZoneId(user, zones) {
   if (!user || !Array.isArray(zones) || zones.length === 0) return null
 
-  const trialZoneId = user.labourProfile?.trialSlot?.zoneId
+  const gpsZone = findZoneByCoords(
+    zones,
+    Number(user.labourProfile?.currentLatitude),
+    Number(user.labourProfile?.currentLongitude)
+  )
+  if (gpsZone) return String(gpsZone._id)
+
+  const trialZoneId =user.labourProfile?.trialSlot?.zoneId
   if (trialZoneId && trialZoneId !== 'ALL' && zones.some((z) => String(z._id) === String(trialZoneId))) {
     return String(trialZoneId)
   }
@@ -42,8 +51,7 @@ export function resolveProviderZoneId(user, zones) {
 
 /**
  * True when the provider may receive a booking of `bookingZoneId`.
- * Providers whose zone is known and different are excluded; providers whose zone
- * cannot be determined are kept so they are not silently cut off.
+ * Providers whose zone is different or cannot be determined are excluded.
  */
 export function providerMatchesBookingZone(user, bookingZoneId, zones) {
   return explainProviderZoneMatch(user, bookingZoneId, zones).matches
@@ -59,7 +67,7 @@ export function explainProviderZoneMatch(user, bookingZoneId, zones) {
   if (!bookingZoneId) return { matches: true, reason: 'booking has no zone' }
 
   const providerZoneId = resolveProviderZoneId(user, zones)
-  if (!providerZoneId) return { matches: true, reason: 'provider zone unknown (kept)' }
+  if (!providerZoneId) return { matches: false, reason: 'provider zone unknown' }
 
   if (providerZoneId === String(bookingZoneId)) {
     return { matches: true, reason: 'same zone', providerZoneId }

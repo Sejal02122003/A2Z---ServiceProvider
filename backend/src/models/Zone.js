@@ -23,6 +23,15 @@ const zoneSchema = new mongoose.Schema(
       required: true,
       trim: true
     },
+    // Service boundary: when set, bookings and providers are placed in this zone by coordinates
+    center: {
+      lat: { type: Number, min: -90, max: 90 },
+      lng: { type: Number, min: -180, max: 180 }
+    },
+    radiusKm: {
+      type: Number,
+      min: 1
+    },
     isActive: {
       type: Boolean,
       default: true

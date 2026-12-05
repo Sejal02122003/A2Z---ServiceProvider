@@ -19,6 +19,7 @@ import { GlassPanel } from '../../components/ui/GlassPanel.jsx'
 import { MinimumBookingAlert } from '../../components/app/booking/MinimumBookingAlert.jsx'
 import { SelectAddressSheet } from '../../components/app/address/SelectAddressSheet.jsx'
 import { useAuth } from '../../hooks/useAuth.js'
+import { ensureCoords, LOCATION_NOT_FOUND_MESSAGE } from '../../lib/geocodeAddress.js'
 
 const inputClass =
   'w-full rounded-xl border border-slate-200 px-4 py-3 text-sm font-semibold text-slate-900 outline-none transition focus:border-brand focus:ring-2 focus:ring-brand/20'
@@ -65,8 +66,8 @@ export function Checkout() {
   const [billError, setBillError] = useState('')
 
   const [address, setAddress] = useState(user?.savedAddress?.text || '')
-  const [lat, setLat] = useState(user?.savedAddress?.lat || 28.7041)
-  const [lng, setLng] = useState(user?.savedAddress?.lng || 77.1025)
+  const [lat, setLat] = useState(user?.savedAddress?.lat || null)
+  const [lng, setLng] = useState(user?.savedAddress?.lng || null)
   const [scheduledTime, setScheduledTime] = useState('')
   const [saveAddress, setSaveAddress] = useState(true)
   const [paymentMethod, setPaymentMethod] = useState('CASH')
@@ -238,7 +239,7 @@ export function Checkout() {
 
   // Sync map center if lat/lng change from outside (e.g. autocomplete)
   useEffect(() => {
-    if (mapInstance.current && markerInstance.current) {
+    if (mapInstance.current && markerInstance.current && lat && lng) {
       const pos = { lat, lng }
       mapInstance.current.panTo(pos)
       markerInstance.current.setPosition(pos)
@@ -294,6 +295,13 @@ export function Checkout() {
     setSubmitting(true)
 
     try {
+      const coords = await ensureCoords(address, lat, lng)
+      if (!coords) {
+        setSubmitError(LOCATION_NOT_FOUND_MESSAGE)
+        setSubmitting(false)
+        return
+      }
+
       const res = await bookingsApi.createBooking({
         serviceId: subcategoryId || undefined,
         packageId: packageId || undefined,
@@ -301,8 +309,8 @@ export function Checkout() {
         scheduledAt: type === 'SCHEDULED' ? scheduledTime : undefined,
         timeSlot: type === 'SCHEDULED' ? 'MORNING' : undefined, // Provide a default timeslot or parse it from time
         locationText: address.trim(),
-        lat,
-        lng,
+        lat: coords.lat,
+        lng: coords.lng,
         saveAddress,
         // WALLET only when the allowed wallet share covers the whole bill
         paymentMethod: walletCoversBill ? 'WALLET' : paymentMethod,
@@ -607,7 +615,11 @@ export function Checkout() {
           className={inputClass + ' mt-2'}
           placeholder="House, street, area, city"
           value={address}
-          onChange={(e) => setAddress(e.target.value)}
+          onChange={(e) => {
+            setAddress(e.target.value)
+            setLat(null)
+            setLng(null)
+          }}
         />
         <div 
           ref={mapRef} 
@@ -668,9 +680,9 @@ export function Checkout() {
               ? `${saved.addressDetails}, ${saved.locationText}`
               : saved.locationText || saved.address || ''
             setAddress(display)
+            setLat(saved.lat || null)
+            setLng(saved.lng || null)
             if (saved.lat && saved.lng) {
-              setLat(saved.lat)
-              setLng(saved.lng)
               if (mapInstance.current) {
                 mapInstance.current.panTo({ lat: saved.lat, lng: saved.lng })
                 if (markerInstance.current) {

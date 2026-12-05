@@ -313,26 +313,21 @@ export function LabourHomeScreen({ user }) {
   useEffect(() => {
     if (!user || user.id === 'guest' || user._id === 'guest') return
     const targetStatus = (!online || isScheduleOffline) ? 'offline' : 'available'
-    const loc = readAppUserLocation()
-    if (loc?.lat && loc?.lng) {
+    // Dispatch uses the device GPS only, never a manually chosen work area
+    const syncStatus = (coords) => {
       import('../../../api/locationApi.js').then(({ updateLabourLocation, updateLabourStatus }) => {
-        updateLabourLocation(loc.lat, loc.lng).catch(() => { })
+        if (coords) updateLabourLocation(coords.latitude, coords.longitude).catch(() => { })
         updateLabourStatus(targetStatus).catch(() => { })
       })
-    } else if (typeof navigator !== 'undefined' && navigator.geolocation) {
+    }
+    if (typeof navigator !== 'undefined' && navigator.geolocation) {
       navigator.geolocation.getCurrentPosition(
-        (pos) => {
-          import('../../../api/locationApi.js').then(({ updateLabourLocation, updateLabourStatus }) => {
-            updateLabourLocation(pos.coords.latitude, pos.coords.longitude).catch(() => { })
-            updateLabourStatus(targetStatus).catch(() => { })
-          })
-        },
-        () => {
-          import('../../../api/locationApi.js').then(({ updateLabourStatus }) => {
-            updateLabourStatus(targetStatus).catch(() => { })
-          })
-        }
+        (pos) => syncStatus(pos.coords),
+        () => syncStatus(null),
+        { enableHighAccuracy: true, timeout: 10_000, maximumAge: 60_000 },
       )
+    } else {
+      syncStatus(null)
     }
   }, [user, online, isScheduleOffline])
 
@@ -435,15 +430,7 @@ export function LabourHomeScreen({ user }) {
   }, [])
 
   const handleWorkAreaSaved = useCallback(() => {
-    const next = readAppUserLocation()
-    setAppLocation(next)
-
-    // Sync location to backend so the broadcasting engine knows where they are
-    if (next && next.lat && next.lng) {
-      import('../../../api/locationApi.js').then(({ updateLabourLocation }) => {
-        updateLabourLocation(next.lat, next.lng).catch(err => console.error('Failed to sync location to backend:', err))
-      })
-    }
+    setAppLocation(readAppUserLocation())
   }, [])
 
   const handleAcceptOffer = async (offerId) => {

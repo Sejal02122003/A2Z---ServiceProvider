@@ -6,7 +6,7 @@ import { asyncHandler } from '../utils/asyncHandler.js'
 import { HTTP_STATUS, sendError, sendSuccess } from '../utils/apiResponse.js'
 
 export const getActiveZones = asyncHandler(async (req, res) => {
-  const zones = await Zone.find({ isActive: true }).select('name city state country description isActive').sort('name')
+  const zones = await Zone.find({ isActive: true }).select('name city state country description isActive center radiusKm').sort('name')
   return sendSuccess(res, { data: { zones } })
 })
 
@@ -43,9 +43,9 @@ export const getAllZones = asyncHandler(async (req, res) => {
 })
 
 export const createZone = asyncHandler(async (req, res) => {
-  const { name, country, state, city, isActive, description } = req.body
+  const { name, country, state, city, isActive, description, center, radiusKm } = req.body
 
-  if (!name || !country || !state || !city) {
+  if (!name ||!country || !state || !city) {
     return sendError(res, { message: 'Missing required fields', statusCode: HTTP_STATUS.BAD_REQUEST })
   }
 
@@ -60,7 +60,9 @@ export const createZone = asyncHandler(async (req, res) => {
     state,
     city,
     isActive: isActive ?? true,
-    description
+    description,
+    center: center ?? undefined,
+    radiusKm: radiusKm ?? undefined
   })
 
   return sendSuccess(res, { message: 'Zone created successfully', data: newZone })
@@ -68,7 +70,7 @@ export const createZone = asyncHandler(async (req, res) => {
 
 export const updateZone = asyncHandler(async (req, res) => {
   const { id } = req.params
-  const { name, country, state, city, isActive, description } = req.body
+  const { name, country, state, city, isActive, description, center, radiusKm } = req.body
 
   const zone = await Zone.findById(id)
   if (!zone) {
@@ -88,6 +90,9 @@ export const updateZone = asyncHandler(async (req, res) => {
   if (city) zone.city = city
   if (isActive !== undefined) zone.isActive = isActive
   if (description !== undefined) zone.description = description
+  // null clears the boundary
+  if (center !== undefined) zone.center = center ?? undefined
+  if (radiusKm !== undefined) zone.radiusKm = radiusKm ?? undefined
 
   await zone.save()
 
