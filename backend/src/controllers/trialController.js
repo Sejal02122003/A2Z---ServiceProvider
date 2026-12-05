@@ -24,6 +24,9 @@ import { User } from '../models/User.js'
 import { TrialEvaluation } from '../models/TrialEvaluation.js'
 import { VendorWarning } from '../models/VendorWarning.js'
 import { Zone } from '../models/Zone.js'
+import { LabourCategory } from '../models/LabourCategory.js'
+import { LabourSubcategory } from '../models/LabourSubcategory.js'
+import { LabourService } from '../models/LabourService.js'
 
 // ==================== ADMIN CONTROLLERS ====================
 
@@ -47,6 +50,56 @@ export const updateAdminTrialSettings = asyncHandler(async (req, res) => {
     message: 'Trial settings updated successfully',
     data: { settings: config },
   })
+})
+
+/**
+ * GET /api/v1/admin/trial-settings/services
+ * Active services grouped by category, and whether each one needs a trial
+ */
+export const getAdminTrialServices = asyncHandler(async (req, res) => {
+  const [categories, subcategories, services] = await Promise.all([
+    LabourCategory.find({ isActive: true }).select('name').sort({ sortOrder: 1, name: 1 }).lean(),
+    LabourSubcategory.find({ isActive: true }).select('name categoryId').lean(),
+    LabourService.find({ isActive: true }).select('name subcategoryId requiresTrial').sort({ sortOrder: 1, name: 1 }).lean(),
+  ])
+
+  const subById = new Map(subcategories.map((s) => [String(s._id), s]))
+  const grouped = categories.map((c) => ({
+    _id: c._id,
+    name: c.name,
+    services: services
+      .filter((s) => String(subById.get(String(s.subcategoryId))?.categoryId) === String(c._id))
+      .map((s) => ({
+        _id: String(s._id),
+        name: s.name,
+        subcategoryName: subById.get(String(s.subcategoryId)).name,
+        requiresTrial: s.requiresTrial !== false,
+      })),
+  }))
+
+  return sendSuccess(res, { data: { categories: grouped.filter((c) => c.services.length > 0) } })
+})
+
+/**
+ * PUT /api/v1/admin/trial-settings/services
+ * Body: { serviceIds: string[], requiresTrial: boolean }
+ */
+export const updateAdminTrialServices = asyncHandler(async (req, res) => {
+  const { serviceIds, requiresTrial } = req.body
+  if (
+    !Array.isArray(serviceIds) ||
+    serviceIds.length === 0 ||
+    !serviceIds.every((id) => /^[a-f0-9]{24}$/i.test(String(id))) ||
+    typeof requiresTrial !== 'boolean'
+  ) {
+    return sendError(res, {
+      message: 'serviceIds and requiresTrial are required',
+      statusCode: HTTP_STATUS.BAD_REQUEST,
+    })
+  }
+
+  await LabourService.updateMany({ _id: { $in: serviceIds } }, { $set: { requiresTrial } })
+  return sendSuccess(res, { message: 'Trial requirement updated' })
 })
 
 /**

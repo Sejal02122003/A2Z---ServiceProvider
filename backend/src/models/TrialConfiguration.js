@@ -67,6 +67,7 @@ const trialConfigurationSchema = new mongoose.Schema(
         zoneName: { type: String, default: 'All Zones' }, // Human-readable zone name
         centerAddress: { type: String, default: '' }, // Specific Center/Hub address for this slot/zone
         isActive: { type: Boolean, default: true },
+        serviceIds: [{ type: String }], // LabourService ids this slot is for; empty = all services
       },
     ],
     partnerTrialHubLocations: [

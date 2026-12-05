@@ -31,6 +31,11 @@ const labourServiceSchema = new mongoose.Schema(
       default: true,
       index: true,
     },
+    /** Providers offering this service must book a practical trial slot during registration. */
+    requiresTrial: {
+      type: Boolean,
+      default: true,
+    },
     sortOrder: {
       type: Number,
       default: 0,

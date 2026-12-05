@@ -21,7 +21,7 @@ export async function fetchAvailableTrialSlots(params = {}) {
   if (params.zoneId && typeof params.zoneId === 'string' && params.zoneId.trim() && params.zoneId.trim() !== 'ALL') {
     sp.set('zoneId', params.zoneId.trim())
   }
-  const json = await apiRequest(`/users/trial-slots?${sp.toString()}`, { skipAuth: true })
+  const json = await apiRequest(`/users/trial-slots?${sp.toString()}`)
   return json.data
 }
 

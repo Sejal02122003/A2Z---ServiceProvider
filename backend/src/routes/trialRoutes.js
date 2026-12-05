@@ -4,6 +4,8 @@ import { USER_ROLES } from '../constants/roles.js'
 import {
   getAdminTrialSettings,
   updateAdminTrialSettings,
+  getAdminTrialServices,
+  updateAdminTrialServices,
   getAdminTrialDashboardStats,
   getAdminVendorTrials,
   getAdminPendingConfirmations,
@@ -37,6 +39,8 @@ router.post('/vendor/trial/final-chance/verify-payment', protect, restrictTo(USE
 // ==================== ADMIN ROUTES ====================
 router.get('/admin/trial-settings', protect, restrictTo(USER_ROLES.ADMIN), getAdminTrialSettings)
 router.put('/admin/trial-settings', protect, restrictTo(USER_ROLES.ADMIN), updateAdminTrialSettings)
+router.get('/admin/trial-settings/services', protect, restrictTo(USER_ROLES.ADMIN), getAdminTrialServices)
+router.put('/admin/trial-settings/services', protect, restrictTo(USER_ROLES.ADMIN), updateAdminTrialServices)
 
 router.get('/admin/vendor-trials/stats', protect, restrictTo(USER_ROLES.ADMIN), getAdminTrialDashboardStats)
 router.get('/admin/vendor-trials/pending-confirmations', protect, restrictTo(USER_ROLES.ADMIN), getAdminPendingConfirmations)

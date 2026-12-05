@@ -256,7 +256,8 @@ export function PartnerOnboardingStepper({ onFinish }) {
             setTrialDate(matched.date)
           }
           if (matched?.id) {
-            setSelectedSlotId(matched.id)
+            // Keep the partner's pick if it is still offered
+            setSelectedSlotId((prev) => (data.availableTrialSlots.some((s) => s.id === prev) ? prev : matched.id))
           }
           return matched ? (matched.label || formatTrialTimeSlot(matched.id)) : (data.availableTrialSlots[0].label || formatTrialTimeSlot(data.availableTrialSlots[0].id))
         })
@@ -704,6 +705,7 @@ export function PartnerOnboardingStepper({ onFinish }) {
       await schedulePartnerTrialSlot({
         date: trialDate,
         timeSlot: formatTrialTimeSlot(trialTimeSlot),
+        slotId: selectedSlotId,
         location: trialLocation,
         zoneId: trialZoneId,
         zoneName: trialZoneName,
@@ -1841,7 +1843,10 @@ export function PartnerOnboardingStepper({ onFinish }) {
                           <span>Notification: Approved by Admin!</span>
                         </div>
                         <p className="mt-1 text-[11px] text-emerald-700 leading-snug">
-                          Your profile, trade categories, Aadhaar, and PAN have been verified. You can now schedule your practical trial slot.
+                          Your profile, trade categories, Aadhaar, and PAN have been verified.{' '}
+                          {step4.trialRequired === false
+                            ? 'No trial is needed for your services; continue to Step 4.'
+                            : 'You can now schedule your practical trial slot.'}
                         </p>
                       </div>
                     ) : step3.isFailed ? (
@@ -1976,8 +1981,21 @@ export function PartnerOnboardingStepper({ onFinish }) {
                     exit={{ opacity: 0, height: 0 }}
                     className="mt-3 overflow-hidden rounded-2xl border border-slate-200/90 bg-white p-4 shadow-sm space-y-4"
                   >
+                    {step4.trialRequired === false && !isPaymentSubmitted && (
+                      <p className="rounded-xl border border-emerald-200 bg-emerald-50/60 p-3 text-[11px] text-emerald-800">
+                        No practical trial is needed for your selected services.
+                      </p>
+                    )}
+
                     {/* Trial Slot Section */}
+                    {step4.trialRequired !== false && (
                     <div>
+                      {step4.trialServices?.length > 0 && (
+                        <p className="mb-2 text-[11px] text-slate-600">
+                          Trial required for:{' '}
+                          <span className="font-bold">{step4.trialServices.map((s) => s.name).join(', ')}</span>
+                        </p>
+                      )}
                       <div className="flex items-center justify-between">
                         <h4 className="text-xs font-extrabold uppercase tracking-wide text-slate-700 flex items-center gap-1.5">
                           <Calendar className="h-3.5 w-3.5 text-brand" /> Trial Slot Details
@@ -2142,11 +2160,12 @@ export function PartnerOnboardingStepper({ onFinish }) {
                             {dynamicSlots.length > 0 ? (
                               dynamicSlots.map((slot) => {
                                 const cleanLabel = slot.label || formatTrialTimeSlot(slot.id)
-                                const isSelected =
-                                  selectedSlotId === slot.id ||
-                                  trialTimeSlot === slot.id ||
-                                  trialTimeSlot === cleanLabel ||
-                                  formatTrialTimeSlot(trialTimeSlot) === cleanLabel
+                                // Two services can have slots at the same time, so the id wins over the label
+                                const isSelected = selectedSlotId
+                                  ? selectedSlotId === slot.id
+                                  : trialTimeSlot === slot.id ||
+                                    trialTimeSlot === cleanLabel ||
+                                    formatTrialTimeSlot(trialTimeSlot) === cleanLabel
                                 return (
                                   <button
                                     type="button"
@@ -2224,7 +2243,7 @@ export function PartnerOnboardingStepper({ onFinish }) {
                                 <Clock className="mx-auto h-5 w-5 text-slate-400 mb-1" />
                                 <p className="text-xs font-bold text-slate-700">No Trial Slots Available</p>
                                 <p className="text-[11px] text-slate-500 mt-0.5">
-                                  No slots are currently configured. Please check back shortly as the admin schedules evaluation timings.
+                                  No slots are open for your services right now. Please check back shortly.
                                 </p>
                               </div>
                             )}
@@ -2246,9 +2265,8 @@ export function PartnerOnboardingStepper({ onFinish }) {
                               <Calendar className="h-3.5 w-3.5 text-amber-600 shrink-0" />
                               <span className="font-semibold text-slate-500 text-[11px]">Appointment Date:</span>
                               {(() => {
-                                const selectedSlot = dynamicSlots.find(
+                                const selectedSlot = dynamicSlots.find((s) => s.id === selectedSlotId) || dynamicSlots.find(
                                   (s) =>
-                                    s.id === selectedSlotId ||
                                     s.id === trialTimeSlot ||
                                     s.label === trialTimeSlot ||
                                     formatTrialTimeSlot(s.id) === formatTrialTimeSlot(trialTimeSlot)
@@ -2316,6 +2334,7 @@ export function PartnerOnboardingStepper({ onFinish }) {
                         </div>
                       </form>
                     </div>
+                    )}
 
                     {/* After the Trial: Joining Confirmation Notice */}
                     {step4.completed && (

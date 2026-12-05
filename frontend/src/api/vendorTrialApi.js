@@ -31,6 +31,15 @@ export const vendorTrialApi = {
       body: settings,
     })
   },
+  getTrialServices() {
+    return apiRequest('/admin/trial-settings/services')
+  },
+  updateTrialServices(serviceIds, requiresTrial) {
+    return apiRequest('/admin/trial-settings/services', {
+      method: 'PUT',
+      body: { serviceIds, requiresTrial },
+    })
+  },
   getDashboardStats() {
     return apiRequest('/admin/vendor-trials/stats')
   },

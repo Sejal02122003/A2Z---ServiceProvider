@@ -56,6 +56,7 @@ const PERMISSION_RULES = {
   vendor_trials: [
     all('/admin/vendor-trials'),
     rule(['GET', 'PUT'], '/admin/trial-settings'),
+    rule(['GET', 'PUT'], '/admin/trial-settings/services'),
     zoneLookup,
   ],
   service_catalog: [

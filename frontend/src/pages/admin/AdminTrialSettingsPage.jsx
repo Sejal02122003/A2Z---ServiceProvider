@@ -25,6 +25,9 @@ import {
   Filter,
   CalendarDays,
 } from 'lucide-react'
+import { TrialServicesCard, SlotServicePicker } from './components/TrialServicesCard.jsx'
+
+const sameServices = (a = [], b = []) => [...a].sort().join() === [...b].sort().join()
 
 const SLOT_PRESETS = [
   { label: '08:00 AM – 10:00 AM', id: '08:00 AM - 10:00 AM', desc: 'Early Morning slot' },
@@ -86,8 +89,44 @@ export function AdminTrialSettingsPage() {
   const [editDate, setEditDate] = useState('')
   const [editCenterAddress, setEditCenterAddress] = useState('')
 
+  // Services that need a trial, and which of them a slot is for
+  const [serviceCategories, setServiceCategories] = useState([])
+  const [savingServices, setSavingServices] = useState(false)
+  const [newSlotServiceIds, setNewSlotServiceIds] = useState([])
+  const [editServiceIds, setEditServiceIds] = useState([])
+
+  const loadServices = async () => {
+    try {
+      const res = await vendorTrialApi.getTrialServices()
+      setServiceCategories(res?.data?.categories || [])
+    } catch (err) {
+      setErrorMsg(err?.message || 'Failed to load services')
+    }
+  }
+
+  const handleServiceRequirement = async (ids, requiresTrial) => {
+    try {
+      setSavingServices(true)
+      setErrorMsg('')
+      await vendorTrialApi.updateTrialServices(ids, requiresTrial)
+      await loadServices()
+      notifySlotsUpdated()
+    } catch (err) {
+      setErrorMsg(err?.message || 'Failed to update trial requirement')
+    } finally {
+      setSavingServices(false)
+    }
+  }
+
+  const serviceNames = (ids = []) => {
+    if (ids.length === 0) return 'All services'
+    const all = serviceCategories.flatMap((c) => c.services)
+    return ids.map((id) => all.find((s) => s._id === id)?.name || 'Removed service').join(', ')
+  }
+
   useEffect(() => {
     loadSettings()
+    loadServices()
   }, [])
 
   const loadSettings = async () => {
@@ -261,7 +300,7 @@ export function AdminTrialSettingsPage() {
       const sZone = s.zoneId || 'ALL'
       const sDate = s.date || ''
       const sLabel = (s.label || s.id || '').replace(/–/g, '-').trim()
-      return sLabel.toLowerCase() === cleanLabel.toLowerCase() && sZone === newSlotZoneId && sDate === slotDate
+      return sLabel.toLowerCase() === cleanLabel.toLowerCase() && sZone === newSlotZoneId && sDate === slotDate && sameServices(s.serviceIds, newSlotServiceIds)
     })
 
     if (isDuplicate) {
@@ -280,6 +319,7 @@ export function AdminTrialSettingsPage() {
       zoneName,
       date: slotDate,
       centerAddress,
+      serviceIds: newSlotServiceIds,
       isActive: true,
     }
 
@@ -292,6 +332,7 @@ export function AdminTrialSettingsPage() {
     setNewSlotLabel('')
     setNewSlotDesc('')
     setSlotPreset('')
+    setNewSlotServiceIds([])
     await persistSlots(updated)
   }
 
@@ -302,6 +343,7 @@ export function AdminTrialSettingsPage() {
     setEditZoneId(slot.zoneId || 'ALL')
     setEditDate(slot.date || '')
     setEditCenterAddress(slot.centerAddress || form.defaultHubLocation || '')
+    setEditServiceIds(slot.serviceIds || [])
   }
 
   const handleSaveEdit = async (slotId) => {
@@ -320,6 +362,7 @@ export function AdminTrialSettingsPage() {
             zoneName,
             date: editDate.trim(),
             centerAddress: (editCenterAddress || form.defaultHubLocation || '').trim(),
+            serviceIds: editServiceIds,
           }
         : s
     )
@@ -401,6 +444,7 @@ export function AdminTrialSettingsPage() {
               zoneName,
               date: editDate.trim(),
               centerAddress: (editCenterAddress || form.defaultHubLocation || '').trim(),
+              serviceIds: editServiceIds,
             }
           : s
       )
@@ -420,7 +464,7 @@ export function AdminTrialSettingsPage() {
         const sZone = s.zoneId || 'ALL'
         const sDate = s.date || ''
         const sLabel = (s.label || s.id || '').replace(/–/g, '-').trim()
-        return sLabel.toLowerCase() === cleanLabel.toLowerCase() && sZone === newSlotZoneId && sDate === slotDate
+        return sLabel.toLowerCase() === cleanLabel.toLowerCase() && sZone === newSlotZoneId && sDate === slotDate && sameServices(s.serviceIds, newSlotServiceIds)
       })
 
       if (!isDuplicate) {
@@ -432,9 +476,11 @@ export function AdminTrialSettingsPage() {
           zoneName,
           date: slotDate,
           centerAddress,
+          serviceIds: newSlotServiceIds,
           isActive: true,
         })
       }
+      setNewSlotServiceIds([])
       setNewSlotLabel('')
       setNewSlotDesc('')
       setSlotPreset('')
@@ -703,6 +749,12 @@ export function AdminTrialSettingsPage() {
             </div>
           </div>
         </div>
+
+        <TrialServicesCard
+          categories={serviceCategories}
+          saving={savingServices}
+          onChange={handleServiceRequirement}
+        />
 
         {/* Card 4: Partner Practical Demonstration Slots & Evaluation Hubs (Step 4 Onboarding) */}
         <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
@@ -1100,6 +1152,12 @@ export function AdminTrialSettingsPage() {
                                 </div>
                               </div>
 
+                              <SlotServicePicker
+                                categories={serviceCategories}
+                                value={editServiceIds}
+                                onChange={setEditServiceIds}
+                              />
+
                               <div className="flex items-center justify-end gap-2 pt-1 border-t border-slate-100">
                                 <button
                                   type="button"
@@ -1171,6 +1229,10 @@ export function AdminTrialSettingsPage() {
                                     <MapPin className="h-3.5 w-3.5 text-cyan-600 shrink-0" />
                                     <span className="truncate">{slot.centerAddress || form.defaultHubLocation}</span>
                                   </div>
+
+                                  <p className="text-[11px] font-semibold text-cyan-800">
+                                    Services: {serviceNames(slot.serviceIds)}
+                                  </p>
 
                                   <p className="text-xs text-slate-500 truncate">{slot.desc || 'Scheduled evaluation slot'}</p>
                                 </div>
@@ -1323,6 +1385,14 @@ export function AdminTrialSettingsPage() {
                   <p className="mt-1 text-[10px] text-slate-400">
                     The specific training or evaluation center location candidates selecting this slot must visit.
                   </p>
+                </div>
+
+                <div className="mb-3.5">
+                  <SlotServicePicker
+                    categories={serviceCategories}
+                    value={newSlotServiceIds}
+                    onChange={setNewSlotServiceIds}
+                  />
                 </div>
 
                 {/* Quick Presets */}

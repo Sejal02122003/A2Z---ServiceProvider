@@ -40,6 +40,7 @@ router
 // Publicly available trial slots and evaluation hub address (used during onboarding & registration)
 router.get(
   '/trial-slots',
+  optionalAuth,
   user.getAvailableTrialSlots,
 )
 

@@ -13,6 +13,7 @@ import { populateLabourCategories } from '../utils/populateLabourCategories.js'
 import { isValidAadhaarLength, maskAadhaarLast4, normalizeAadhaar } from '../utils/aadhaar.js'
 import { normalizeStoredMediaUrl } from '../utils/mediaUrl.js'
 import { startVendorTrial, getTrialConfig } from '../services/trialEvaluationService.js'
+import { getProviderTrialRequirement, isPastTrialStage, slotMatchesServices } from '../services/trialRequirementService.js'
 import { IDENTITY_STATUS } from '../constants/identityConstants.js'
 import { validateName } from '../utils/nameNormalization.js'
 import { IdentityVerification } from '../models/IdentityVerification.js'
@@ -1681,9 +1682,12 @@ export const getPartnerOnboardingStatus = asyncHandler(async (req, res) => {
     timeSlot: cleanTimeSlot(rawTrialSlot.timeSlot),
   }
   const trialStatus = user.vendorStatus || 'NOT_STARTED'
+  const trialRequirement = await getProviderTrialRequirement(user)
+  const trialRequired = trialRequirement.required && !isPastTrialStage(user)
   const trialPassed =
     step3Approved &&
-    (trialSlot.status === 'COMPLETED' ||
+    (!trialRequired ||
+      trialSlot.status === 'COMPLETED' ||
       trialSlot.status === 'PASSED' ||
       trialStatus === 'CONFIRMED' ||
       trialStatus === 'TRIAL_COMPLETED')
@@ -1735,7 +1739,7 @@ export const getPartnerOnboardingStatus = asyncHandler(async (req, res) => {
       }
     }
     availableTrialSlots = (trialConfig?.partnerTrialSlots || [])
-      .filter((s) => s.isActive !== false)
+      .filter((s) => s.isActive !== false && slotMatchesServices(s, trialRequirement.services))
       .map((s) => {
         const obj = s.toObject ? s.toObject() : { ...s }
         if (!obj.zoneName && obj.zoneId && obj.zoneId !== 'ALL' && Array.isArray(zones)) {
@@ -1794,6 +1798,8 @@ export const getPartnerOnboardingStatus = asyncHandler(async (req, res) => {
         trialSlot,
         trialStatus,
         trialPassed,
+        trialRequired,
+        trialServices: trialRequirement.services,
         availableTrialSlots,
         trialHubLocations,
         defaultHubLocation,
@@ -1862,6 +1868,12 @@ export const getAvailableTrialSlots = asyncHandler(async (req, res) => {
   ])
 
   let availableTrialSlots = (trialConfig?.partnerTrialSlots || []).filter((s) => s.isActive !== false)
+
+  // A signed-in provider only sees slots for the services they registered with
+  if (req.user?.role === USER_ROLES.LABOUR) {
+    const { services } = await getProviderTrialRequirement(req.user)
+    availableTrialSlots = availableTrialSlots.filter((s) => slotMatchesServices(s, services))
+  }
 
   // Filter by date if provided (ignore 'ALL' or invalid objects)
   if (date && typeof date === 'string' && date.trim() && date.trim() !== 'ALL' && date.trim() !== '[object Object]') {
@@ -1942,6 +1954,35 @@ export const schedulePartnerTrialSlot = asyncHandler(async (req, res) => {
       message: 'Step 4 is locked. Please wait for Admin Approval & Verification of your KYC documents (Step 3) before scheduling a trial slot.',
       statusCode: HTTP_STATUS.BAD_REQUEST,
       code: 'STEP_LOCKED',
+    })
+  }
+
+  const trialRequirement = await getProviderTrialRequirement(user)
+  if (!trialRequirement.required) {
+    return sendError(res, {
+      message: 'Your selected services do not need a trial.',
+      statusCode: HTTP_STATUS.BAD_REQUEST,
+      code: 'TRIAL_NOT_REQUIRED',
+    })
+  }
+
+  // The booked timing must be an active slot that covers one of the provider's services
+  const { slotId } = req.body
+  const { partnerTrialSlots = [] } = await getTrialConfig()
+  const matchesRequest = (s) =>
+    slotId ? s.id === String(slotId) : cleanTimeSlot(s.label || s.id) === cleanTimeSlot(timeSlot)
+  const isBookable = partnerTrialSlots.some(
+    (s) =>
+      s.isActive !== false &&
+      matchesRequest(s) &&
+      (!s.date || s.date === 'ALL' || s.date === String(date).trim()) &&
+      slotMatchesServices(s, trialRequirement.services)
+  )
+  if (!isBookable) {
+    return sendError(res, {
+      message: 'This slot is not available for your services. Please refresh and choose another.',
+      statusCode: HTTP_STATUS.BAD_REQUEST,
+      code: 'SLOT_UNAVAILABLE',
     })
   }
 
