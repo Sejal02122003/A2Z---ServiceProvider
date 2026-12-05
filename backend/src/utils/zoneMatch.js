@@ -23,6 +23,11 @@ export function resolveProviderZoneId(user, zones) {
 
   const candidates = [
     user.address?.city,
+    user.city === 'Noida, NCR' ? null : user.city, // old placeholder value, not a real city
+    user.welcomeKit?.confirmedAddressSnapshot?.city,
+    user.welcomeKit?.address?.city,
+    user.welcomeKit?.deliveryCity,
+    user.savedAddress?.city,
     ...(user.savedAddresses || []).map((a) => a?.city),
     ...(user.savedAddresses || []).map((a) => a?.locationText),
     user.savedAddress?.text,

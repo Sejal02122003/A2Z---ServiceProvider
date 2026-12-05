@@ -444,33 +444,35 @@ export async function startBroadcastCycle(bookingId) {
     }
   }
 
+  // A distance is only known when the provider has GPS and it could be calculated. Never assume one.
   const finalDistances = destinations.map(d => {
-    if (d.hasValidCoords) {
-      const match = roadDistances.find(rd => rd.id === d.id)
-      const dist = (match && typeof match.distanceKm === 'number' && !isNaN(match.distanceKm))
-        ? match.distanceKm
-        : 2.5
-      return { id: d.id, distanceKm: dist, isApproximate: false }
-    }
-    // Worker has not reported GPS yet: assign a nominal 2.5 km proximity so they receive the popup
-    return { id: d.id, distanceKm: 2.5, isApproximate: true }
+    const match = d.hasValidCoords ? roadDistances.find(rd => rd.id === d.id) : null
+    const known = Boolean(match) && !Number.isNaN(match.distanceKm)
+    return { id: d.id, hasGps: d.hasValidCoords, distanceKm: known ? match.distanceKm : null }
   })
 
-  let eligibleLaborers = subEligible.filter(labor => {
+  // Strict area rule, with no "send to everyone" fallback:
+  //  - provider has GPS: must be within the broadcast radius
+  //  - provider has no GPS: their registered city must positively match the booking's zone
+  const zonesForArea = await Zone.find({ isActive: true }).lean()
+  const eligibleLaborers = subEligible.filter(labor => {
     const distData = finalDistances.find(d => d.id === String(labor._id))
-    const inRadius = distData && distData.distanceKm <= radiusKm
-    if (!inRadius) auditSet(labor._id, 'EXCLUDED', `Too far: ${distData ? distData.distanceKm.toFixed(1) : '?'} km from the booking (max radius ${radiusKm} km)`, { distanceKm: distData ? Number(distData.distanceKm.toFixed(1)) : undefined })
-    if (distData) {
-      console.log(`[BROADCAST] Worker ${labor.fullName || labor.phone} (${labor._id}): distance=${distData.distanceKm.toFixed(1)}km, maxRadius=${radiusKm}km => inRadius=${inRadius}`)
-    }
-    return inRadius
-  })
+    const name = labor.fullName || labor.phone
 
-  // If no labourers have exact GPS coordinates or distance data, fallback to all subEligible labourers
-  if (eligibleLaborers.length === 0 && subEligible.length > 0) {
-    console.log(`[BROADCAST] Falling back to all eligible labourers (${subEligible.length}) with default proximity.`)
-    eligibleLaborers = subEligible
-  }
+    if (distData?.hasGps) {
+      const inRadius = distData.distanceKm !== null && distData.distanceKm <= radiusKm
+      const shown = Number.isFinite(distData.distanceKm) ? Number(distData.distanceKm.toFixed(1)) : undefined
+      if (!inRadius) auditSet(labor._id, 'EXCLUDED', `Too far: ${shown ?? '?'} km from the booking (max radius ${radiusKm} km)`, { distanceKm: shown })
+      console.log(`[BROADCAST] Worker ${name} (${labor._id}): distance=${shown ?? '?'}km, maxRadius=${radiusKm}km => inRadius=${inRadius}`)
+      return inRadius
+    }
+
+    const { matches, providerZoneId } = explainProviderZoneMatch(labor, booking.zoneId, zonesForArea)
+    const sameArea = matches && Boolean(providerZoneId)
+    if (!sameArea) auditSet(labor._id, 'EXCLUDED', 'No GPS location, and registered city could not be matched to the booking zone')
+    console.log(`[BROADCAST] Worker ${name} (${labor._id}): no GPS => sameZone=${sameArea}`)
+    return sameArea
+  })
 
   console.log(`[BROADCAST] Final eligible labourers within driving radius: ${eligibleLaborers.length}`)
 
@@ -501,9 +503,8 @@ export async function startBroadcastCycle(bookingId) {
   eligibleLaborers.forEach(labor => {
     const idStr = String(labor._id)
     const distData = finalDistances.find(d => d.id === idStr)
-    const dist = (distData && typeof distData.distanceKm === 'number' && !isNaN(distData.distanceKm))
-      ? distData.distanceKm
-      : 2.5
+    // No GPS: rank them as if they were at the edge of the radius
+    const dist = Number.isFinite(distData?.distanceKm) ? distData.distanceKm : radiusKm
 
     // Distance (closer is better)
     const distScore = Math.max(0, radiusKm - dist) * 2
@@ -528,7 +529,7 @@ export async function startBroadcastCycle(bookingId) {
 
     labor.matchScore = distScore + expScore + ratingScore + completedScore + responseScore
     // No GPS from this provider yet -> do not show a made-up distance
-    labor.approximateDistance = distData?.isApproximate ? undefined : dist
+    labor.approximateDistance = distData?.hasGps ? dist : undefined
   })
 
   // Sort by highest score first
