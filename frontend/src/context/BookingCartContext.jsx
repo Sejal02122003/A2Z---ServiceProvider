@@ -105,7 +105,7 @@ export function BookingCartProvider({ children }) {
           subcategoryId: options.subcategoryId || service.subcategoryId?._id || service.subcategoryId || undefined,
           categoryName: options.categoryName || undefined,
           subcategoryName: options.subcategoryName || undefined,
-          iconUrl: service.iconUrl || '',
+          iconUrl: subService?.iconUrl || service.iconUrl || '',
           price: unitPrice,
           originalPrice: origPrice,
           savings: Math.max(0, origPrice - unitPrice),

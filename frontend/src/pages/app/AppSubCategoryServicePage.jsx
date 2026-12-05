@@ -646,18 +646,29 @@ export function AppSubCategoryServicePage() {
                                       className="rounded-2xl border border-slate-200/90 bg-white p-3.5 shadow-xs transition hover:border-brand/50 hover:shadow-sm w-full min-w-0 box-border"
                                     >
                                       {/* Sub-Service Name & Details */}
-                                      <div className="w-full min-w-0">
-                                        <h4 className="text-sm font-bold text-slate-900 leading-snug break-words">
-                                          {subItem.name}
-                                        </h4>
-                                        {subItem.description && (
-                                          <p className="text-xs text-slate-500 mt-1 leading-relaxed break-words">
-                                            {subItem.description}
-                                          </p>
+                                      <div className="flex items-start gap-3 w-full min-w-0">
+                                        {subItem.iconUrl && (
+                                          <img
+                                            src={getCategoryImageUrl({ name: subItem.name, imageUrl: subItem.iconUrl })}
+                                            alt={subItem.name}
+                                            loading="lazy"
+                                            className="h-16 w-16 shrink-0 rounded-xl object-cover bg-slate-100"
+                                            onError={onCategoryImgError}
+                                          />
                                         )}
-                                        <div className="flex items-center gap-1.5 text-[11px] font-medium text-slate-400 mt-1.5">
-                                          <Clock className="h-3 w-3 text-slate-400 shrink-0" />
-                                          <span>{subItem.estimatedDurationMins || 30} mins</span>
+                                        <div className="flex-1 min-w-0">
+                                          <h4 className="text-sm font-bold text-slate-900 leading-snug break-words">
+                                            {subItem.name}
+                                          </h4>
+                                          {subItem.description && (
+                                            <p className="text-xs text-slate-500 mt-1 leading-relaxed break-words">
+                                              {subItem.description}
+                                            </p>
+                                          )}
+                                          <div className="flex items-center gap-1.5 text-[11px] font-medium text-slate-400 mt-1.5">
+                                            <Clock className="h-3 w-3 text-slate-400 shrink-0" />
+                                            <span>{subItem.estimatedDurationMins || 30} mins</span>
+                                          </div>
                                         </div>
                                       </div>
 
