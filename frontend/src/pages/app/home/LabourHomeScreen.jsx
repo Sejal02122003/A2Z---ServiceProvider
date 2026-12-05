@@ -137,6 +137,13 @@ function SafetyBannerIcon({ icon }) {
 /**
  * Worker home — attendance-first dashboard with jobs, earnings, site info, and safety.
  */
+// Same rule as dispatch (broadcastService.shouldEnforceSchedule): the schedule given at signup
+// (Mon-Sat 09:00-17:00) is not real working hours until the provider saves or changes it.
+function isUntouchedDefaultSchedule(schedule) {
+  return schedule.length === 7 && schedule.every((s) =>
+    s.startTime === '09:00' && s.endTime === '17:00' && (s.isAvailable !== false) === (s.day !== 'Sunday'))
+}
+
 export function LabourHomeScreen({ user }) {
   const reduce = useReducedMotion()
   const navigate = useNavigate()
@@ -290,8 +297,13 @@ export function LabourHomeScreen({ user }) {
       ]
   })
 
+  const [scheduleSaved, setScheduleSaved] = useState(false)
+  const enforceSchedule = scheduleSaved
+    || user?.labourProfile?.scheduleCustomized === true
+    || !isUntouchedDefaultSchedule(schedule)
+
   const isScheduleOffline = useMemo(() => {
-    if (!online) return false
+    if (!online || !enforceSchedule) return false
     const days = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
     const currentDay = days[new Date().getDay()]
     const todaySchedule = schedule.find(s => s.day === currentDay)
@@ -307,7 +319,7 @@ export function LabourHomeScreen({ user }) {
       return true
     }
     return false
-  }, [online, schedule])
+  }, [online, schedule, enforceSchedule])
 
   // Automatically sync provider coordinates and online/offline status on mount & presence change
   useEffect(() => {
@@ -1115,6 +1127,7 @@ export function LabourHomeScreen({ user }) {
                     onClick={async () => {
                       try {
                         await updateLabourSchedule(schedule)
+                        setScheduleSaved(true)
                         const days = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
                         const currentDay = days[new Date().getDay()]
                         const todayEntry = schedule.find(s => s.day === currentDay)
