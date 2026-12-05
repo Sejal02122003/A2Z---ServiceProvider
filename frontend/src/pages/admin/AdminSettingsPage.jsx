@@ -1397,7 +1397,7 @@ export function AdminSettingsPage() {
         <SettingsSection
           icon={Wallet}
           title="Customer Wallet & Welcome Bonus Settings"
-          description="Control the customer registration welcome bonus and the share of the wallet balance usable on each booking."
+          description="Control the customer registration welcome bonus and the share of the booking price payable from the wallet."
           accent="brand"
         >
           {/* 1. Welcome Bonus on Registration */}
@@ -1481,7 +1481,7 @@ export function AdminSettingsPage() {
           {/* 3. Max Wallet Deduction Limit */}
           <div>
             <div className="flex items-center justify-between">
-              <label className={labelClass}>Wallet Balance Usable Per Booking (%)</label>
+              <label className={labelClass}>Booking Price Payable From Wallet (%)</label>
               <span className="text-[11px] font-semibold text-slate-400">Accepts 0 - 100%</span>
             </div>
             <div className="relative mt-1.5">

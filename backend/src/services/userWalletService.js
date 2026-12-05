@@ -11,7 +11,6 @@ const DEFAULT_SETTINGS = {
   welcomeBonusEnabled: true,
   welcomeBonusAmount: 1000,
   walletDiscountPercentage: 5,
-  walletUsageBasis: 'BALANCE',
   minimumBookingAmount: 0,
   minimumLabourWalletBalance: 0,
   serviceCreditEnabled: true,
@@ -30,15 +29,6 @@ export async function getWalletSettings() {
     .populate('updatedBy', 'fullName email')
   if (!settings) {
     settings = await WalletSetting.create(DEFAULT_SETTINGS)
-  }
-  // One-time switch for settings saved when the percentage meant "share of the bill":
-  // start at 5% of the wallet balance. Admin changes made afterwards are kept.
-  if (settings.walletUsageBasis !== 'BALANCE') {
-    await WalletSetting.updateOne(
-      { _id: settings._id, walletUsageBasis: { $ne: 'BALANCE' } },
-      { $set: { walletUsageBasis: 'BALANCE', walletDiscountPercentage: 5 } },
-    )
-    settings = await WalletSetting.findById(settings._id).populate('updatedBy', 'fullName email')
   }
   return settings
 }
@@ -369,8 +359,8 @@ export async function ensureWelcomeBonus(userId) {
  * Calculate how much of the wallet can be used on a bill
  *
  * Formula:
- * maximumWalletUsage = walletBalance * percentage / 100   (rounded down to whole rupees)
- * actualWalletDeduction = min(maximumWalletUsage, eligibleOrderAmount)
+ * maximumWalletUsage = eligibleOrderAmount * percentage / 100   (rounded down to whole rupees)
+ * actualWalletDeduction = min(maximumWalletUsage, walletBalance)
  * remainingPayable = eligibleOrderAmount - actualWalletDeduction   (paid by Cash / Online)
  */
 export async function calculateWalletDiscount(userId, eligibleBillAmount) {
@@ -463,8 +453,8 @@ export async function calculateWalletDiscount(userId, eligibleBillAmount) {
   }
 
   // Rounded down so the limit is never exceeded
-  const maxWalletUsage = Math.floor((walletBalance * percentage) / 100)
-  const actualWalletDeduction = Math.min(maxWalletUsage, billAmount)
+  const maxWalletUsage = Math.floor((billAmount * percentage) / 100)
+  const actualWalletDeduction = Math.min(maxWalletUsage, walletBalance)
   const remainingPayable = Math.max(0, Math.round((billAmount - actualWalletDeduction) * 100) / 100)
 
   return {

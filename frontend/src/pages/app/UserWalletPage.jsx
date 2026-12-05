@@ -236,7 +236,7 @@ export default function UserWalletPage() {
               {Number(wallet.balance ?? wallet.selfBalance ?? 0).toLocaleString('en-IN')}
             </div>
             <p className="text-xs text-white/70 mt-1 font-medium">
-              Use up to {settings.walletDiscountPercentage}% of balance per booking
+              Pay up to {settings.walletDiscountPercentage}% of each booking from wallet
             </p>
           </div>
 
@@ -303,7 +303,7 @@ export default function UserWalletPage() {
               <strong>{Number(settings.serviceCreditPercentage || 15)}% Automatic Service Credit:</strong> Receive {Number(settings.serviceCreditPercentage || 15)}% of the eligible service charge credited directly to your wallet every time a booking is completed.
             </li>
             <li>
-              <strong>Instant Checkout Discount:</strong> Toggle <strong>"Use Wallet Balance"</strong> during checkout to use up to <strong>{Number(settings.walletDiscountPercentage ?? 5)}%</strong> of your wallet balance on a booking.
+              <strong>Instant Checkout Discount:</strong> Toggle <strong>"Use Wallet Balance"</strong> during checkout to pay up to <strong>{Number(settings.walletDiscountPercentage ?? 5)}%</strong> of the booking price from your wallet.
             </li>
           </ul>
         </div>

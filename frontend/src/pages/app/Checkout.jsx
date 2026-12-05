@@ -480,11 +480,11 @@ export function Checkout() {
                   </div>
                   {walletActive ? (
                     <div className="flex justify-between text-xs font-bold text-emerald-600 dark:text-emerald-400 pt-1 border-t border-amber-200/60">
-                      <span>Paid from wallet ({walletPct}% of balance):</span>
+                      <span>Paid from wallet ({walletPct}% of price):</span>
                       <span>-{formatInr(walletUsable)}</span>
                     </div>
                   ) : (
-                    <p className="text-[11px] text-slate-500">You can use up to {walletPct}% of your wallet balance on a booking. Pay the rest by Cash or Online.</p>
+                    <p className="text-[11px] text-slate-500">You can pay up to {walletPct}% of the booking price from your wallet. Pay the rest by Cash or Online.</p>
                   )}
                 </div>
               </div>

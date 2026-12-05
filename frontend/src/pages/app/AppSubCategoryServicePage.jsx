@@ -310,7 +310,7 @@ export function AppSubCategoryServicePage() {
               {walletSettings?.enabled !== false && Number(walletSettings?.walletDiscountPercentage) > 0 && (
                 <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700 bg-emerald-50 px-2.5 py-0.5 rounded-full border border-emerald-200/60 shadow-2xs">
                   <Wallet className="h-3 w-3 text-emerald-600" />
-                  Use {walletSettings.walletDiscountPercentage}% of your Wallet
+                  Pay {walletSettings.walletDiscountPercentage}% from your Wallet
                 </span>
               )}
             </div>
@@ -329,10 +329,11 @@ export function AppSubCategoryServicePage() {
                 const offer = getServiceOfferDetails(service);
                 const serviceRawPrice = Number(offer.discountedPrice || offer.originalPrice || service.price || 0);
                 const walletDiscountPct = Number(walletSettings?.walletDiscountPercentage ?? 5);
-                // The limit is a share of the wallet balance, not of the price
-                const walletUsable = Math.floor((Number(userWallet?.balance || 0) * walletDiscountPct) / 100);
+                // The limit is a share of the price, capped by the wallet balance
+                const getWalletUsable = (price) =>
+                  Math.min(Number(userWallet?.balance || 0), Math.floor((price * walletDiscountPct) / 100));
                 const serviceCreditPct = Number(walletSettings?.serviceCreditPercentage || 15);
-                const walletSavingsAmount = Math.min(serviceRawPrice, walletUsable);
+                const walletSavingsAmount = getWalletUsable(serviceRawPrice);
                 const effectiveWalletPrice = Math.max(0, serviceRawPrice - walletSavingsAmount);
                 const walletCashbackAmount = Math.round((serviceRawPrice * serviceCreditPct) / 100);
                 const hasWalletOffer = Boolean(walletSettings?.enabled !== false && walletSavingsAmount > 0);
@@ -464,7 +465,7 @@ export function AppSubCategoryServicePage() {
                               <div className="min-w-0">
                                 <div className="flex items-center gap-1.5 flex-wrap">
                                   <p className="text-xs font-bold text-emerald-950">
-                                    Wallet Offer: Save upto 50%
+                                    Wallet Offer: Save up to {walletDiscountPct}%
                                   </p>
                                   <span className="rounded bg-emerald-100/90 text-emerald-800 text-[9px] font-black px-1.5 py-0.5 border border-emerald-300/60">
                                     A2Z Wallet
@@ -637,7 +638,7 @@ export function AppSubCategoryServicePage() {
                                     hasSubOffer = finalPrice < origPrice
                                   }
 
-                                  const subWalletSavings = Math.min(finalPrice, walletUsable);
+                                  const subWalletSavings = getWalletUsable(finalPrice);
                                   const subPriceWithWallet = Math.max(0, finalPrice - subWalletSavings);
 
                                   return (

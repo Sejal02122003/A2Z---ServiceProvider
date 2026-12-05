@@ -655,7 +655,7 @@ export default function AdminWalletRewardsPage() {
               {/* 2. Dynamic Deduction Percentage */}
               <div>
                 <div className="flex items-center justify-between mb-1.5">
-                  <label className="text-sm font-bold text-slate-700">Wallet Balance Usable Per Booking (%)</label>
+                  <label className="text-sm font-bold text-slate-700">Booking Price Payable From Wallet (%)</label>
                   <span className="text-xs font-bold text-blue-600">{editForm.walletDiscountPercentage}% max</span>
                 </div>
                 <input

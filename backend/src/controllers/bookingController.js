@@ -1091,7 +1091,7 @@ export const createBooking = asyncHandler(async (req, res) => {
       WalletTransaction.findByIdAndUpdate(walletDiscountData.walletTransactionId, {
         bookingId: booking._id,
         referenceId: booking._id,
-        description: `Wallet deduction of ₹${walletDiscountData.amount} (${walletDiscountData.percentage}% of balance) applied on booking #${String(booking._id).slice(-6).toUpperCase()}`,
+        description: `Wallet deduction of ₹${walletDiscountData.amount} (${walletDiscountData.percentage}% of booking price) applied on booking #${String(booking._id).slice(-6).toUpperCase()}`,
       }).catch(err => console.error('Error linking wallet tx reference:', err))
     })
   }
