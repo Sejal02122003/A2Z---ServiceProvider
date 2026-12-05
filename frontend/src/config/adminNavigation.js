@@ -147,7 +147,7 @@ export const ADMIN_NAV_SECTIONS = [
       { to: '/admin/platform-fee', label: 'Platform Fee', icon: HandCoins },
       { to: '/admin/commission-fee', label: 'Commission Fee', icon: HandCoins },
       { to: '/admin/wallet-eligibility', label: 'Wallet Eligibility', icon: ShieldCheck },
-      { to: '/admin/labour-subscriptions', label: 'Service Provider Subscriptions', icon: CalendarDays },
+      { to: '/admin/labour-subscriptions', label: 'Subscription for Service Provider', icon: CalendarDays },
     ],
   },
   {
@@ -218,7 +218,7 @@ const ROUTE_TITLES = [
   { prefix: '/admin/wallet-eligibility', title: 'Wallet Eligibility Settings & Provider Reports' },
   { prefix: '/admin/billing', title: 'Payments & billing' },
   { prefix: '/admin/qr-payments', title: 'Admin QR Payments & Verification' },
-  { prefix: '/admin/labour-subscriptions', title: 'Service Provider Subscriptions' },
+  { prefix: '/admin/labour-subscriptions', title: 'Subscription for Service Provider' },
   { prefix: '/admin/reviews', title: 'Reviews & Ratings' },
   { prefix: '/admin/privacy-policy', title: 'Privacy Policy' },
   { prefix: '/admin/terms-conditions', title: 'Terms & Conditions' },

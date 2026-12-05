@@ -49,7 +49,7 @@ export const ADMIN_PERMISSION_GROUPS = [
       { key: 'fees', label: 'Platform & Commission Fees', description: 'Change fees and commission', paths: ['/admin/platform-fee', '/admin/commission-fee'] },
       { key: 'rewards', label: 'Rewards & Incentives', description: 'Provider reward campaigns', paths: ['/admin/rewards'] },
       { key: 'referrals', label: 'Referral Program', description: 'Referral amounts, reviews and reversals', paths: ['/admin/referrals'] },
-      { key: 'subscriptions', label: 'Provider Subscriptions', description: 'Plans and refunds', paths: ['/admin/labour-subscriptions'] },
+      { key: 'subscriptions', label: 'Subscription for Service Provider', description: 'Plans and refunds', paths: ['/admin/labour-subscriptions'] },
     ],
   },
   {
