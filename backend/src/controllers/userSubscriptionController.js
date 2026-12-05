@@ -6,6 +6,15 @@ import { SystemSetting } from '../models/SystemSetting.js'
 import { asyncHandler } from '../utils/asyncHandler.js'
 import { HTTP_STATUS, sendError, sendSuccess } from '../utils/apiResponse.js'
 import { KYC_STATUS } from '../constants/roles.js'
+import { Wallet } from '../models/Wallet.js'
+import { WalletTransaction } from '../models/WalletTransaction.js'
+import {
+  DURATION_ONLY,
+  findActiveTimedSubscription,
+  findOverlappingTimedSubscription,
+  getSalesCloseAt,
+  toISTDate,
+} from '../services/subscriptionAccess.js'
 
 const getRazorpayInstance = () => {
   if (!process.env.RAZORPAY_KEY_ID || !process.env.RAZORPAY_KEY_SECRET) {
@@ -34,11 +43,20 @@ function getCurrentISTHour() {
 export const getMySubscription = asyncHandler(async (req, res) => {
   const today = getTodayIST()
   const subscription = await UserSubscription.findOne({ 
-    labour: req.user.id, 
+    labour: req.user.id,
     status: 'active',
+    ...DURATION_ONLY,
     date: { $lte: today },
     endDate: { $gte: today }
   }).populate('planId')
+
+  // Booked timed slots that are running or yet to start
+  const timedSubscriptions = await UserSubscription.find({
+    labour: req.user.id,
+    planType: 'TIMED',
+    status: 'active',
+    endAt: { $gt: new Date() },
+  }).sort({ startAt: 1 }).populate('planId', 'name')
 
   // Find the most recent rejected refund
   const recentRejectedRefund = await UserSubscription.findOne({
@@ -52,6 +70,7 @@ export const getMySubscription = asyncHandler(async (req, res) => {
   return sendSuccess(res, {
     data: {
       subscription,
+      timedSubscriptions,
       recentRejectedRefund,
       settings: {
         dailySubscriptionPrice: settings?.dailySubscriptionPrice || 19,
@@ -63,6 +82,83 @@ export const getMySubscription = asyncHandler(async (req, res) => {
     },
   })
 })
+
+/** Razorpay order for a fixed slot. Only allowed while sales are open. */
+async function createTimedOrder(res, labour, plan) {
+  const fail = (message) => sendError(res, { message, statusCode: HTTP_STATUS.BAD_REQUEST })
+
+  if (!plan.isActive) return fail('Invalid or inactive subscription plan')
+  if (new Date() >= getSalesCloseAt(plan)) return fail('Sales for this slot have closed')
+  if (await findOverlappingTimedSubscription(labour.id, plan.startAt, plan.endAt)) {
+    return fail('You already have a slot booked during this time')
+  }
+
+  const razorpay = getRazorpayInstance()
+  const order = await razorpay.orders.create({
+    amount: Math.round(plan.price * 100),
+    currency: 'INR',
+    receipt: `receipt_sub_${Date.now()}`,
+    notes: { userId: labour.id.toString(), type: 'labour_subscription', planId: plan.id },
+  })
+
+  return sendSuccess(res, {
+    data: { order, keyId: process.env.RAZORPAY_KEY_ID, price: plan.price, planId: plan.id },
+  })
+}
+
+/**
+ * Records a paid slot. The cutoff is enforced when the order is created; if the payment only
+ * completes after the slot has started (or a second slot was paid for the same time),
+ * the money goes back to the provider's wallet.
+ */
+async function activateTimedSubscription(res, { labourId, plan, amountPaid, paymentId }) {
+  const overlapping = await findOverlappingTimedSubscription(labourId, plan.startAt, plan.endAt)
+  const tooLate = new Date() >= plan.startAt
+  const rejected = tooLate || Boolean(overlapping)
+
+  const subscription = await UserSubscription.create({
+    labour: labourId,
+    planType: 'TIMED',
+    planId: plan._id,
+    date: toISTDate(plan.startAt),
+    endDate: toISTDate(plan.endAt),
+    startAt: plan.startAt,
+    endAt: plan.endAt,
+    durationDays: 0,
+    amountPaid,
+    status: rejected ? 'refunded' : 'active',
+    refundStatus: rejected ? 'refunded' : 'not_eligible',
+    refundAmount: rejected ? amountPaid : 0,
+    refundReason: rejected
+      ? (tooLate ? 'Payment completed after the slot started' : 'Another slot already booked for this time')
+      : undefined,
+    refundTimestamp: rejected ? new Date() : undefined,
+    refundProcessedAt: rejected ? new Date() : undefined,
+    transactionId: paymentId,
+  })
+
+  if (!rejected) {
+    return sendSuccess(res, { message: 'Slot booked successfully', data: { subscription } })
+  }
+
+  const wallet = (await Wallet.findOne({ userId: labourId })) || (await Wallet.create({ userId: labourId, selfBalance: 0 }))
+  wallet.selfBalance = (wallet.selfBalance || 0) + amountPaid
+  await wallet.save()
+  await WalletTransaction.create({
+    walletId: wallet._id,
+    type: 'CREDIT',
+    targetWallet: 'SELF',
+    context: 'REFUND',
+    amount: amountPaid,
+    description: `Timed slot refund - ${subscription.refundReason}`,
+    referenceId: subscription._id,
+  })
+
+  return sendError(res, {
+    message: `${subscription.refundReason}. ₹${amountPaid} has been refunded to your wallet.`,
+    statusCode: HTTP_STATUS.BAD_REQUEST,
+  })
+}
 
 /**
  * POST /user-subscriptions/order
@@ -83,8 +179,9 @@ export const createRazorpayOrder = asyncHandler(async (req, res) => {
 
   // Check if already subscribed today
   const existing = await UserSubscription.findOne({ 
-    labour: labour.id, 
+    labour: labour.id,
     status: 'active',
+    ...DURATION_ONLY,
     date: { $lte: today },
     endDate: { $gte: today }
   })
@@ -96,8 +193,13 @@ export const createRazorpayOrder = asyncHandler(async (req, res) => {
     targetStartDate = nextDay.toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' })
   }
 
+  if (planId) {
+    const timedPlan = await SubscriptionPlan.findOne({ _id: planId, planType: 'TIMED' })
+    if (timedPlan) return createTimedOrder(res, labour, timedPlan)
+  }
+
   const settings = await SystemSetting.findOne({ configKey: 'master_config' })
-  
+
   let price = settings?.dailySubscriptionPrice || 19
   let durationDays = 1
 
@@ -140,6 +242,7 @@ export const createRazorpayOrder = asyncHandler(async (req, res) => {
       userId: labour.id.toString(),
       type: 'labour_subscription',
       date: targetStartDate,
+      planId: planId || '',
     },
   }
 
@@ -162,7 +265,7 @@ export const createRazorpayOrder = asyncHandler(async (req, res) => {
  * Verify Razorpay payment and activate subscription
  */
 export const verifyRazorpayPayment = asyncHandler(async (req, res) => {
-  const { razorpay_order_id, razorpay_payment_id, razorpay_signature, planId } = req.body
+  const { razorpay_order_id, razorpay_payment_id, razorpay_signature } = req.body
   const today = getTodayIST()
 
   const generatedSignature = crypto
@@ -174,23 +277,47 @@ export const verifyRazorpayPayment = asyncHandler(async (req, res) => {
     return sendError(res, { message: 'Payment verification failed', statusCode: HTTP_STATUS.BAD_REQUEST })
   }
 
+  // The same payment must not activate twice
+  const processed = await UserSubscription.findOne({ transactionId: razorpay_payment_id })
+  if (processed) {
+    return sendSuccess(res, { message: 'Payment already processed', data: { subscription: processed } })
+  }
+
+  // The plan comes from the order we created, never from what the browser sends
+  const order = await getRazorpayInstance().orders.fetch(razorpay_order_id)
+  if (order.notes?.userId !== req.user.id.toString()) {
+    return sendError(res, { message: 'This payment belongs to another account', statusCode: HTTP_STATUS.FORBIDDEN })
+  }
+  const notedPlanId = order.notes.planId
+  // Orders created before planId was stored in notes fall back to the body, checked against the amount
+  const planId = (notedPlanId === undefined ? req.body.planId : notedPlanId) || undefined
+
   let durationDays = 1
-  let price = 19
+  let price = order.amount / 100
   if (planId) {
     const plan = await SubscriptionPlan.findById(planId)
-    if (plan) {
-      durationDays = plan.durationDays
-      price = plan.price
+    if (!plan || (notedPlanId === undefined && Math.round(plan.price * 100) !== order.amount)) {
+      return sendError(res, {
+        message: 'Plan no longer matches this payment. Contact support.',
+        statusCode: HTTP_STATUS.BAD_REQUEST,
+      })
     }
-  } else {
-    const settings = await SystemSetting.findOne({ configKey: 'master_config' })
-    price = settings?.dailySubscriptionPrice || 19
+    if (plan.planType === 'TIMED') {
+      return activateTimedSubscription(res, {
+        labourId: req.user.id,
+        plan,
+        amountPaid: price,
+        paymentId: razorpay_payment_id,
+      })
+    }
+    durationDays = plan.durationDays
   }
 
   // Find if there is an active subscription
   const existing = await UserSubscription.findOne({ 
     labour: req.user.id, 
     status: 'active',
+    ...DURATION_ONLY,
     endDate: { $gte: today }
   }).sort({ endDate: -1 })
 
@@ -211,7 +338,7 @@ export const verifyRazorpayPayment = asyncHandler(async (req, res) => {
     date: startDateStr,
     endDate: endDateStr,
     durationDays,
-    planId: planId || undefined,
+    planId,
     amountPaid: price,
     status: 'active',
     transactionId: razorpay_payment_id,
@@ -247,6 +374,20 @@ export const checkLabourAccess = asyncHandler(async (req, res) => {
     })
   }
 
+  // A running timed slot gives access for exactly the admin's hours
+  const timedSubscription = await findActiveTimedSubscription(labour.id)
+  if (timedSubscription) {
+    return sendSuccess(res, {
+      data: {
+        hasAccess: true,
+        reason: 'subscription_active',
+        message: 'Timed slot active',
+        withinWindow: true,
+        subscription: timedSubscription,
+      },
+    })
+  }
+
   // 2. Check free trial
   const trialEndsAt = labour.labourProfile?.trialEndsAt
   const now = new Date()
@@ -278,6 +419,7 @@ export const checkLabourAccess = asyncHandler(async (req, res) => {
   const subscription = await UserSubscription.findOne({ 
     labour: labour.id, 
     status: 'active',
+    ...DURATION_ONLY,
     date: { $lte: today },
     endDate: { $gte: today }
   })
@@ -312,6 +454,11 @@ export const checkLabourAccess = asyncHandler(async (req, res) => {
 })
 
 export const getActiveSubscriptionPlans = asyncHandler(async (req, res) => {
-  const plans = await SubscriptionPlan.find({ isActive: true }).sort({ durationDays: 1 }).lean()
+  const all = await SubscriptionPlan.find({ isActive: true }).sort({ startAt: 1, durationDays: 1 }).lean()
+  const now = new Date()
+  // Timed slots disappear once their sales close
+  const plans = all
+    .filter((plan) => plan.planType !== 'TIMED' || now < getSalesCloseAt(plan))
+    .map((plan) => (plan.planType === 'TIMED' ? { ...plan, salesCloseAt: getSalesCloseAt(plan) } : plan))
   return sendSuccess(res, { data: { plans } })
 })

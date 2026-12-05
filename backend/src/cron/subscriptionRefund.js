@@ -11,6 +11,18 @@ import { WalletTransaction } from '../models/WalletTransaction.js'
  *   - Subscriptions with bookings    → mark not_eligible + expire
  */
 export function initSubscriptionRefundCron() {
+  // Close timed slots once they are over. No automatic refund for timed plans.
+  cron.schedule('*/5 * * * *', async () => {
+    try {
+      await UserSubscription.updateMany(
+        { planType: 'TIMED', status: 'active', endAt: { $lte: new Date() } },
+        { $set: { status: 'expired' } },
+      )
+    } catch (error) {
+      console.error('[CRON] Error while expiring timed subscriptions:', error)
+    }
+  })
+
   cron.schedule('5 * * * *', async () => {
     try {
       const settings = await SystemSetting.findOne({ configKey: 'master_config' })
@@ -31,6 +43,7 @@ export function initSubscriptionRefundCron() {
       // Find all active subscriptions that overlap with today and haven't been settled yet
       const subscriptions = await UserSubscription.find({
         status: 'active',
+        planType: { $ne: 'TIMED' },
         date: { $lte: today },
         endDate: { $gte: today },
         refundStatus: 'pending',

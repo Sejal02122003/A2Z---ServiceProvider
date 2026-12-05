@@ -17,6 +17,7 @@ import { useNavigate } from 'react-router-dom'
 import { userSubscriptionApi } from '../../api/userSubscriptionApi'
 import { useSelector } from 'react-redux'
 import { getRoleHomePath } from '../../lib/roleHomePath'
+import { formatIST } from '../../lib/istDateTime.js'
 import { AppStackScreenHeader } from '../../components/app/AppStackScreenHeader.jsx'
 
 function Toast({ message, variant = 'success' }) {
@@ -88,6 +89,7 @@ export function AppSubscriptionPage() {
   }
 
   const [plans, setPlans] = useState([])
+  const [timedSubscriptions, setTimedSubscriptions] = useState([])
   const [recentRejectedRefund, setRecentRejectedRefund] = useState(null)
   const [hideRejectedRefund, setHideRejectedRefund] = useState(false)
 
@@ -99,6 +101,7 @@ export function AppSubscriptionPage() {
         userSubscriptionApi.getPlans()
       ])
       setActiveSubscription(res?.data?.subscription || null)
+      setTimedSubscriptions(res?.data?.timedSubscriptions || [])
       setRecentRejectedRefund(res?.data?.recentRejectedRefund || null)
       if (res?.data?.settings) {
         setSettings(res.data.settings)
@@ -179,8 +182,9 @@ export function AppSubscriptionPage() {
             setTimeout(() => {
               navigate(getRoleHomePath(user?.role), { replace: true })
             }, 3000)
-          } catch {
-            showToast('Payment verification failed. Contact support.', 'error')
+          } catch (err) {
+            showToast(err?.message || 'Payment verification failed. Contact support.', 'error')
+            loadData(true)
           }
         },
         prefill: {
@@ -221,6 +225,11 @@ export function AppSubscriptionPage() {
   }
 
   const isSubscribedToday = activeSubscription?.status === 'active'
+  const durationPlans = plans.filter((plan) => plan.planType !== 'TIMED')
+  const bookedPlanIds = new Set(timedSubscriptions.map((sub) => sub.planId?._id))
+  const timedPlans = plans.filter(
+    (plan) => plan.planType === 'TIMED' && !bookedPlanIds.has(plan._id) && new Date(plan.salesCloseAt) > new Date(),
+  )
 
   return (
     <div className="min-h-screen bg-slate-50 pb-28 pt-4">
@@ -244,7 +253,7 @@ export function AppSubscriptionPage() {
               </div>
               <h3 className="mb-2 text-xl font-black text-slate-900">Payment Successful!</h3>
               <p className="mb-6 text-sm leading-relaxed text-slate-500">
-                Your daily marketplace access has been successfully activated. You are now ready to receive job opportunities.
+                Your subscription is confirmed. Timed slots become active at their start time.
               </p>
               <button
                 onClick={() => navigate(getRoleHomePath(user?.role), { replace: true })}
@@ -308,6 +317,70 @@ export function AppSubscriptionPage() {
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
             </button>
           </motion.div>
+        )}
+
+        {/* ── MY BOOKED SLOTS ── */}
+        {timedSubscriptions.length > 0 && (
+          <div className="space-y-3">
+            <h2 className="text-base font-black text-slate-800">My Booked Slots</h2>
+            {timedSubscriptions.map((sub) => {
+              const live = new Date(sub.startAt) <= new Date()
+              return (
+                <div key={sub._id} className="rounded-2xl border border-brand/20 bg-white p-4 shadow-sm">
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-sm font-bold text-slate-900">{sub.planId?.name || 'Timed slot'}</p>
+                    <span className={`text-xs font-bold ${live ? 'text-emerald-600' : 'text-amber-600'}`}>
+                      ● {live ? 'Active now' : 'Upcoming'}
+                    </span>
+                  </div>
+                  <p className="mt-1 text-xs text-slate-600">
+                    {formatIST(sub.startAt)} – {formatIST(sub.endAt)} (IST)
+                  </p>
+                  <p className="mt-1 text-xs text-slate-500">
+                    Paid ₹{sub.amountPaid} · {sub.bookingsReceived || 0} accepted · {sub.bookingOpportunitiesOffered || 0} offers
+                  </p>
+                </div>
+              )
+            })}
+          </div>
+        )}
+
+        {/* ── TIMED SLOTS ON SALE ── */}
+        {timedPlans.length > 0 && (
+          <div className="space-y-3">
+            <h2 className="text-base font-black text-slate-800">Upcoming Slots — Book Early</h2>
+            {timedPlans.map((plan) => (
+              <div key={plan._id} className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+                <div className="flex items-baseline justify-between gap-2">
+                  <p className="text-sm font-bold text-brand">{plan.name}</p>
+                  <p className="text-2xl font-black text-slate-900">₹{plan.price}</p>
+                </div>
+                <div className="mt-2 rounded-xl bg-slate-50 p-3 text-xs text-slate-700">
+                  <p>Starts: <strong>{formatIST(plan.startAt)}</strong></p>
+                  <p>Ends: <strong>{formatIST(plan.endAt)}</strong></p>
+                  <p className="mt-1 font-semibold text-amber-700">Buy before {formatIST(plan.salesCloseAt)} (IST)</p>
+                </div>
+                <ul className="mt-3 space-y-2 text-sm text-slate-600">
+                  {plan.features?.map((f, i) => (
+                    <li key={i} className="flex gap-2">
+                      <CheckCircle2 className="h-4 w-4 shrink-0 text-brand" /> {f}
+                    </li>
+                  ))}
+                </ul>
+                <p className="mt-3 text-[11px] text-slate-500">
+                  Access works only during this slot. No automatic refund if you receive no bookings.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => handleSubscribe(plan._id)}
+                  disabled={processing}
+                  className="mt-3 flex w-full items-center justify-center rounded-2xl bg-brand py-3.5 text-sm font-bold text-white shadow-lg shadow-brand/20 transition hover:bg-brand/90 disabled:opacity-60"
+                >
+                  {processingKey === plan._id ? <Loader2 className="h-5 w-5 animate-spin" /> : 'Book This Slot'}
+                </button>
+              </div>
+            ))}
+          </div>
         )}
 
         {/* ── TRIAL ACTIVE ── */}
@@ -557,7 +630,7 @@ export function AppSubscriptionPage() {
             <div>
               <h2 className="mb-4 text-xl font-black text-slate-800 text-center">Or Choose a Package</h2>
               <div className="space-y-4">
-            {plans.map(plan => (
+            {durationPlans.map(plan => (
               <motion.div
                 key={plan._id}
                 initial={{ opacity: 0, y: 8 }}

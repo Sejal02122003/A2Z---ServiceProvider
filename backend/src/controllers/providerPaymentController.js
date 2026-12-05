@@ -79,6 +79,13 @@ export const createPayment = asyncHandler(async (req, res) => {
         code: 'PLAN_NOT_FOUND',
       })
     }
+    if (plan.planType === 'TIMED') {
+      return sendError(res, {
+        message: 'Timed slot plans must be bought from the Subscriptions page',
+        statusCode: HTTP_STATUS.BAD_REQUEST,
+        code: 'TIMED_PLAN_NOT_SUPPORTED',
+      })
+    }
     // Authoritative plan price from DB
     validatedAmount = Number(plan.price || validatedAmount)
   }

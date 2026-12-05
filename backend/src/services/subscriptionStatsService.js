@@ -1,4 +1,5 @@
 import { UserSubscription } from '../models/UserSubscription.js'
+import { findActiveSubscription } from './subscriptionAccess.js'
 
 /**
  * Adds to the booking counters of a service provider's subscription that is active today (IST).
@@ -16,16 +17,9 @@ import { UserSubscription } from '../models/UserSubscription.js'
 export async function incrementActiveSubscriptionStats(labourId, increments) {
   if (!labourId || !increments || Object.keys(increments).length === 0) return null
   try {
-    const todayIST = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' })
-    return await UserSubscription.findOneAndUpdate(
-      {
-        labour: labourId,
-        status: 'active',
-        date: { $lte: todayIST },
-        endDate: { $gte: todayIST },
-      },
-      { $inc: increments },
-    )
+    const active = await findActiveSubscription(labourId)
+    if (!active) return null
+    return await UserSubscription.findByIdAndUpdate(active._id, { $inc: increments })
   } catch (err) {
     console.error('[subscriptionStats] Failed to update subscription booking counters:', err?.message)
     return null

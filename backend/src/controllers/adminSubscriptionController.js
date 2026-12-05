@@ -5,6 +5,7 @@ import { Wallet } from '../models/Wallet.js'
 import { WalletTransaction } from '../models/WalletTransaction.js'
 import { asyncHandler } from '../utils/asyncHandler.js'
 import { HTTP_STATUS, sendError, sendSuccess } from '../utils/apiResponse.js'
+import { getSalesCloseAt } from '../services/subscriptionAccess.js'
 
 /**
  * GET /admin/labour-subscriptions
@@ -68,7 +69,8 @@ export const getLabourSubscriptions = asyncHandler(async (req, res) => {
   const currentHour = nowIST.getHours()
 
   subscriptions = subscriptions.map(sub => {
-    if (sub.status === 'active' && sub.endDate < todayStr) {
+    const isOver = sub.planType === 'TIMED' ? new Date(sub.endAt) <= new Date() : sub.endDate < todayStr
+    if (sub.status === 'active' && isOver) {
       sub.status = 'expired'
     }
 
@@ -419,27 +421,66 @@ export const getSubscriptionPlans = asyncHandler(async (req, res) => {
   return sendSuccess(res, { data: { plans } })
 })
 
+/** Returns an error message for an invalid plan, otherwise null */
+function validatePlan(plan, { slotChanged }) {
+  if (!(Number(plan.price) >= 1)) return 'Price must be at least ₹1'
+  if (plan.planType !== 'TIMED') {
+    return Number(plan.durationDays) >= 1 ? null : 'Duration must be at least 1 day'
+  }
+  if (!plan.startAt || !plan.endAt) return 'Start and end time are required'
+  if (plan.endAt <= plan.startAt) return 'End time must be after start time'
+  if (slotChanged && getSalesCloseAt(plan) <= new Date()) {
+    return 'Sales would already be closed. Choose a later start time or a smaller cutoff.'
+  }
+  return null
+}
+
+const PLAN_FIELDS = ['name', 'durationDays', 'price', 'features', 'isActive', 'startAt', 'endAt', 'cutoffMinutes']
+
+const pickPlanFields = (body) =>
+  Object.fromEntries(PLAN_FIELDS.filter((key) => body[key] !== undefined).map((key) => [key, body[key]]))
+
 export const createSubscriptionPlan = asyncHandler(async (req, res) => {
-  const { name, durationDays, price, features, isActive } = req.body
-  const plan = await SubscriptionPlan.create({ name, durationDays, price, features, isActive })
+  const plan = new SubscriptionPlan({ ...pickPlanFields(req.body), planType: req.body.planType })
+  const message = validatePlan(plan, { slotChanged: true })
+  if (message) return sendError(res, { message, statusCode: HTTP_STATUS.BAD_REQUEST })
+  await plan.save()
   return sendSuccess(res, { message: 'Plan created successfully', data: { plan } })
 })
 
 export const updateSubscriptionPlan = asyncHandler(async (req, res) => {
-  const { id } = req.params
-  const { name, durationDays, price, features, isActive } = req.body
-  const plan = await SubscriptionPlan.findByIdAndUpdate(
-    id,
-    { name, durationDays, price, features, isActive },
-    { new: true, runValidators: true }
-  )
+  const plan = await SubscriptionPlan.findById(req.params.id)
   if (!plan) return sendError(res, { message: 'Plan not found', statusCode: HTTP_STATUS.NOT_FOUND })
+
+  // planType is fixed once a plan is created
+  const before = [plan.startAt?.getTime(), plan.endAt?.getTime()]
+  const cutoffBefore = plan.cutoffMinutes
+  plan.set(pickPlanFields(req.body))
+  const timesChanged = before[0] !== plan.startAt?.getTime() || before[1] !== plan.endAt?.getTime()
+
+  if (plan.planType === 'TIMED' && timesChanged && (await UserSubscription.exists({ planId: plan._id }))) {
+    return sendError(res, {
+      message: 'This slot already has buyers, so its time cannot be changed. Deactivate it and create a new plan.',
+      statusCode: HTTP_STATUS.BAD_REQUEST,
+    })
+  }
+
+  const message = validatePlan(plan, { slotChanged: timesChanged || cutoffBefore !== plan.cutoffMinutes })
+  if (message) return sendError(res, { message, statusCode: HTTP_STATUS.BAD_REQUEST })
+  await plan.save()
   return sendSuccess(res, { message: 'Plan updated successfully', data: { plan } })
 })
 
 export const deleteSubscriptionPlan = asyncHandler(async (req, res) => {
   const { id } = req.params
-  const plan = await SubscriptionPlan.findByIdAndDelete(id)
+  const plan = await SubscriptionPlan.findById(id)
   if (!plan) return sendError(res, { message: 'Plan not found', statusCode: HTTP_STATUS.NOT_FOUND })
+  if (plan.planType === 'TIMED' && (await UserSubscription.exists({ planId: plan._id }))) {
+    return sendError(res, {
+      message: 'This slot already has buyers and cannot be deleted. Deactivate it to stop sales.',
+      statusCode: HTTP_STATUS.BAD_REQUEST,
+    })
+  }
+  await plan.deleteOne()
   return sendSuccess(res, { message: 'Plan deleted successfully' })
 })

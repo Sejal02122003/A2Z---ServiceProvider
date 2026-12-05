@@ -28,6 +28,7 @@ import {
   XCircle,
 } from 'lucide-react'
 import { GlassPanel } from '../../components/ui/GlassPanel.jsx'
+import { formatIST, fromISTInput, toISTInput } from '../../lib/istDateTime.js'
 import { adminLabourSubscriptionsApi } from '../../api/adminLabourSubscriptionsApi.js'
 import { adminSettingsApi } from '../../api/adminSettingsApi.js'
 
@@ -218,6 +219,15 @@ function TxIdCell({ txId }) {
 }
 
 function PlanDateCell({ sub, selectedDate }) {
+  if (sub.planType === 'TIMED') {
+    return (
+      <div className="min-w-[150px] font-mono text-[11px] text-slate-600">
+        <p>{formatIST(sub.startAt)}</p>
+        <p className="text-slate-400">to {formatIST(sub.endAt)}</p>
+      </div>
+    )
+  }
+
   if (sub.durationDays > 1) {
     const targetStr = selectedDate || new Date().toISOString().split('T')[0]
     const start = new Date(sub.date)
@@ -382,7 +392,12 @@ function SubscriptionPlanModal({ plan, onClose, onDone }) {
     price: plan?.price || 99,
     features: plan?.features?.join(', ') || '',
     isActive: plan?.isActive ?? true,
+    planType: plan?.planType || 'DURATION',
+    startAt: toISTInput(plan?.startAt),
+    endAt: toISTInput(plan?.endAt),
+    cutoffMinutes: plan?.cutoffMinutes ?? 60,
   })
+  const isTimed = form.planType === 'TIMED'
   const [err, setErr] = useState('')
 
   const handleSubmit = async (e) => {
@@ -392,7 +407,10 @@ function SubscriptionPlanModal({ plan, onClose, onDone }) {
     try {
       const payload = {
         ...form,
-        durationDays: Number(form.durationDays),
+        durationDays: isTimed ? undefined : Number(form.durationDays),
+        startAt: isTimed ? fromISTInput(form.startAt) : undefined,
+        endAt: isTimed ? fromISTInput(form.endAt) : undefined,
+        cutoffMinutes: isTimed ? Number(form.cutoffMinutes) : undefined,
         price: Number(form.price),
         features: form.features
           .split(',')
@@ -418,7 +436,7 @@ function SubscriptionPlanModal({ plan, onClose, onDone }) {
       <motion.div
         initial={{ opacity: 0, scale: 0.95, y: 12 }}
         animate={{ opacity: 1, scale: 1, y: 0 }}
-        className="relative z-10 w-full max-w-md overflow-hidden rounded-3xl border border-slate-200/80 bg-white shadow-2xl"
+        className="relative z-10 max-h-[90vh] w-full max-w-md overflow-y-auto rounded-3xl border border-slate-200/80 bg-white shadow-2xl"
       >
         <div className="flex items-center justify-between border-b border-slate-100 bg-slate-50/50 px-6 py-4">
           <h3 className="text-base font-extrabold text-slate-900">{plan ? 'Edit Subscription Plan' : 'Create Subscription Plan'}</h3>
@@ -447,24 +465,70 @@ function SubscriptionPlanModal({ plan, onClose, onDone }) {
             />
           </div>
 
+          <div>
+            <label className="mb-1 block text-xs font-bold uppercase tracking-wider text-slate-500">Plan Type</label>
+            <select
+              value={form.planType}
+              disabled={Boolean(plan)}
+              onChange={(e) => setForm({ ...form, planType: e.target.value })}
+              className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-sm text-slate-900 outline-none focus:border-brand focus:ring-2 focus:ring-brand/15"
+            >
+              <option value="DURATION">Duration (number of days)</option>
+              <option value="TIMED">Timed slot (fixed date and time)</option>
+            </select>
+          </div>
+
+          {isTimed && (
+            <>
+              <div className="grid gap-3 sm:grid-cols-2">
+                {[['startAt', 'Starts (IST)'], ['endAt', 'Ends (IST)']].map(([key, label]) => (
+                  <div key={key}>
+                    <label className="mb-1 block text-xs font-bold uppercase tracking-wider text-slate-500">{label}</label>
+                    <input
+                      type="datetime-local"
+                      required
+                      value={form[key]}
+                      onChange={(e) => setForm({ ...form, [key]: e.target.value })}
+                      className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-sm text-slate-900 outline-none focus:border-brand focus:ring-2 focus:ring-brand/15"
+                    />
+                  </div>
+                ))}
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-bold uppercase tracking-wider text-slate-500">Sales close (minutes before start)</label>
+                <input
+                  type="number"
+                  required
+                  min="0"
+                  value={form.cutoffMinutes}
+                  onChange={(e) => setForm({ ...form, cutoffMinutes: e.target.value })}
+                  className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-sm text-slate-900 outline-none focus:border-brand focus:ring-2 focus:ring-brand/15"
+                />
+                <p className="mt-1 text-[11px] text-slate-400">0 means providers can buy until the slot starts.</p>
+              </div>
+            </>
+          )}
+
           <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="mb-1 block text-xs font-bold uppercase tracking-wider text-slate-500">Duration (Days)</label>
-              <input
-                type="number"
-                required
-                min="1"
-                value={form.durationDays}
-                onChange={(e) => setForm({ ...form, durationDays: e.target.value })}
-                className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-sm text-slate-900 outline-none focus:border-brand focus:ring-2 focus:ring-brand/15"
-              />
-            </div>
+            {!isTimed && (
+              <div>
+                <label className="mb-1 block text-xs font-bold uppercase tracking-wider text-slate-500">Duration (Days)</label>
+                <input
+                  type="number"
+                  required
+                  min="1"
+                  value={form.durationDays}
+                  onChange={(e) => setForm({ ...form, durationDays: e.target.value })}
+                  className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-sm text-slate-900 outline-none focus:border-brand focus:ring-2 focus:ring-brand/15"
+                />
+              </div>
+            )}
             <div>
               <label className="mb-1 block text-xs font-bold uppercase tracking-wider text-slate-500">Price (₹)</label>
               <input
                 type="number"
                 required
-                min="0"
+                min="1"
                 value={form.price}
                 onChange={(e) => setForm({ ...form, price: e.target.value })}
                 className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-sm text-slate-900 outline-none focus:border-brand focus:ring-2 focus:ring-brand/15"
@@ -610,7 +674,7 @@ export function AdminLabourSubscriptionsPage() {
       showToast('Plan deleted successfully', 'success')
       fetchData()
     } catch (e) {
-      showToast('Failed to delete plan', 'error')
+      showToast(e.message || 'Failed to delete plan', 'error')
     }
   }
 
@@ -1194,8 +1258,21 @@ export function AdminLabourSubscriptionsPage() {
 
                   <div className="mt-2 flex items-baseline gap-1">
                     <span className="text-3xl font-black text-brand">₹{plan.price}</span>
-                    <span className="text-xs font-bold text-slate-500">/ {plan.durationDays} days</span>
+                    <span className="text-xs font-bold text-slate-500">
+                      {plan.planType === 'TIMED' ? '/ slot' : `/ ${plan.durationDays} days`}
+                    </span>
                   </div>
+
+                  {plan.planType === 'TIMED' && (
+                    <div className="mt-3 space-y-1 rounded-xl bg-slate-50 p-3 text-[11px] font-medium text-slate-600">
+                      <p>Starts: <strong>{formatIST(plan.startAt)}</strong></p>
+                      <p>Ends: <strong>{formatIST(plan.endAt)}</strong></p>
+                      <p>
+                        Sales close:{' '}
+                        <strong>{formatIST(new Date(new Date(plan.startAt) - (plan.cutoffMinutes || 0) * 60000))}</strong>
+                      </p>
+                    </div>
+                  )}
 
                   <ul className="mt-4 space-y-2 text-xs text-slate-600">
                     {plan.features?.map((f, i) => (

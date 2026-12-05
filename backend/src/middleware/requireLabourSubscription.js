@@ -1,5 +1,5 @@
 import { SystemSetting } from '../models/SystemSetting.js'
-import { UserSubscription } from '../models/UserSubscription.js'
+import { findActiveDurationSubscription, findActiveTimedSubscription } from '../services/subscriptionAccess.js'
 import { HTTP_STATUS, sendError } from '../utils/apiResponse.js'
 import { USER_ROLES, KYC_STATUS } from '../constants/roles.js'
 import { IDENTITY_STATUS } from '../constants/identityConstants.js'
@@ -67,6 +67,11 @@ export const requireLabourSubscription = async (req, res, next) => {
     })
   }
 
+  // A running timed slot gives access for exactly the admin's hours, even outside the daily window
+  if (await findActiveTimedSubscription(req.user._id)) {
+    return next()
+  }
+
   const settings = await SystemSetting.findOne({ configKey: 'master_config' })
   const startHour = settings?.subscriptionStartHour || 8
   const endHour = settings?.subscriptionEndHour || 20
@@ -96,13 +101,7 @@ export const requireLabourSubscription = async (req, res, next) => {
   }
 
   // 5. Check Daily Subscription
-  const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' })
-  const activeSub = await UserSubscription.findOne({
-    labour: req.user._id,
-    date: { $lte: today },
-    endDate: { $gte: today },
-    status: 'active'
-  })
+  const activeSub = await findActiveDurationSubscription(req.user._id)
 
   if (!activeSub) {
     return sendError(res, {

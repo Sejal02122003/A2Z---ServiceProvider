@@ -6,6 +6,10 @@ const userSubscriptionSchema = new mongoose.Schema({
   endDate: { type: String, required: true }, // Format: YYYY-MM-DD
   durationDays: { type: Number, required: true, default: 1 },
   planId: { type: mongoose.Schema.Types.ObjectId, ref: 'SubscriptionPlan' },
+  planType: { type: String, enum: ['DURATION', 'TIMED'], default: 'DURATION' },
+  // TIMED only: snapshot of the slot at time of purchase (durationDays is 0 for these)
+  startAt: { type: Date },
+  endAt: { type: Date },
   amountPaid: { type: Number, required: true, default: 19 },
   status: { type: String, enum: ['active', 'expired', 'refunded'], default: 'active' },
   bookingsReceived: { type: Number, default: 0 },

@@ -5,7 +5,7 @@ import { LabourService } from '../models/LabourService.js'
 import { LabourSubcategory } from '../models/LabourSubcategory.js'
 import { SystemSetting } from '../models/SystemSetting.js'
 import { getRoadDistances } from '../utils/googleMapsDistance.js'
-import { UserSubscription } from '../models/UserSubscription.js'
+import { findActiveSubscription } from './subscriptionAccess.js'
 import { incrementActiveSubscriptionStats } from './subscriptionStatsService.js'
 import { Review } from '../models/Review.js'
 import { sendNotificationToUser } from '../utils/pushNotificationHelper.js'
@@ -393,7 +393,6 @@ export async function startBroadcastCycle(bookingId) {
 
   // 3b. Subscription Eligibility Filter
   const subEligible = []
-  const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' })
   const activeSubsMap = {}
   const isSubscriptionEnforced = settings?.isUserSubscriptionEnabled === true
 
@@ -408,12 +407,7 @@ export async function startBroadcastCycle(bookingId) {
         continue
       }
 
-      const activeSub = await UserSubscription.findOne({
-        labour: labor._id,
-        date: { $lte: today },
-        endDate: { $gte: today },
-        status: 'active'
-      })
+      const activeSub = await findActiveSubscription(labor._id)
 
       if (activeSub) {
         subEligible.push(labor)

@@ -8,6 +8,7 @@ import { KYC_STATUS } from '../constants/roles.js'
 import { BROADCAST_TIMEOUT_MS } from '../services/broadcastService.js'
 import { getLabourStats } from '../services/labourStatsService.js'
 import { incrementActiveSubscriptionStats } from '../services/subscriptionStatsService.js'
+import { findActiveDurationSubscription, findActiveTimedSubscription } from '../services/subscriptionAccess.js'
 import { getBookingLabourShareRate, getBookingLabourPool } from '../utils/labourShare.js'
 import { resolvePackageScope, providerOffersPackage } from '../utils/packageMatch.js'
 import { ServicePackage } from '../models/ServicePackage.js'
@@ -32,7 +33,6 @@ function formatDurationHuman(mins) {
  */
 async function validateLabourBookingAccess(labour) {
   const { SystemSetting } = await import('../models/SystemSetting.js')
-  const { UserSubscription } = await import('../models/UserSubscription.js')
 
   // 1. Account status check
   const isSuspendedOrRejected =
@@ -44,6 +44,12 @@ async function validateLabourBookingAccess(labour) {
       code: 'KYC_NOT_APPROVED',
       message: 'Account is suspended or rejected. Cannot receive bookings.',
     }
+  }
+
+  // A running timed slot gives access for exactly the admin's hours
+  const timedSubscription = await findActiveTimedSubscription(labour._id)
+  if (timedSubscription) {
+    return { allowed: true, subscription: timedSubscription }
   }
 
   const settings = await SystemSetting.findOne({ configKey: 'master_config' })
@@ -62,13 +68,7 @@ async function validateLabourBookingAccess(labour) {
   }
 
   // 4. Check today's subscription
-  const todayIST = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' })
-  const subscription = await UserSubscription.findOne({
-    labour: labour._id,
-    status: 'active',
-    date: { $lte: todayIST },
-    endDate: { $gte: todayIST }
-  })
+  const subscription = await findActiveDurationSubscription(labour._id)
 
   if (!subscription) {
     return {
