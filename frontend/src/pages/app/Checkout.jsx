@@ -488,9 +488,9 @@ export function Checkout() {
                 {formatInr(walletActive ? Math.max(0, bill.totalAmount - walletUsable) : bill.totalAmount)}
               </span>
             </div>
-            {(bill.totalSavings > 0 || bill.serviceDiscount > 0) && (
+            {(bill.totalSavings > 0 || bill.serviceDiscount > 0 || (walletActive && walletUsable > 0)) && (
               <div className="mt-2.5 rounded-xl bg-gradient-to-r from-emerald-50 to-teal-50 border border-emerald-200/80 p-2 text-center text-xs font-bold text-emerald-800">
-                🎉 Total savings on this booking: {formatInr(bill.totalSavings || bill.serviceDiscount || 0)}!
+                🎉 Total savings on this booking: {formatInr(Number(bill.totalSavings || bill.serviceDiscount || 0) + (walletActive ? Number(walletUsable || 0) : 0))}!
               </div>
             )}
             {bill.specialOffer?.isLimitEnabled && (

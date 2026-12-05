@@ -2994,9 +2994,9 @@ export function IndividualBookingFlowPage() {
                       )}
                     </span>
                   </div>
-                  {(calculatedBill.totalSavings > 0 || calculatedBill.serviceDiscount > 0) && (
+                  {(calculatedBill.totalSavings > 0 || calculatedBill.serviceDiscount > 0 || (walletActive && walletUsable > 0)) && (
                     <div className="mt-2.5 rounded-xl bg-gradient-to-r from-emerald-50 to-teal-50 border border-emerald-200/80 p-2 text-center text-xs font-bold text-emerald-800">
-                      🎉 Total savings on this booking: {formatInr(calculatedBill.totalSavings || calculatedBill.serviceDiscount || 0)}!
+                      🎉 Total savings on this booking: {formatInr(Number(calculatedBill.totalSavings || calculatedBill.serviceDiscount || 0) + (walletActive ? Number(walletUsable || 0) : 0))}!
                     </div>
                   )}
                   {calculatedBill.specialOffer?.isLimitEnabled && !calculatedBill.isPackage && (
