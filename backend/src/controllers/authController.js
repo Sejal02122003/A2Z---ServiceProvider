@@ -29,6 +29,11 @@ async function saveAuthFcmToken(user, body) {
   if (token) {
     const isWeb = platform === 'web'
     const tokenField = isWeb ? 'fcmTokens' : 'fcmTokenMobile'
+    // A device token belongs to one account at a time: detach it from any previous account.
+    await User.updateMany(
+      { _id: { $ne: user._id }, $or: [{ fcmTokens: token }, { fcmTokenMobile: token }] },
+      { $pull: { fcmTokens: token, fcmTokenMobile: token } },
+    )
     await User.findByIdAndUpdate(user._id, { $addToSet: { [tokenField]: token } })
     console.log(`[AUTH] Automatically linked ${platform} FCM token to user ${user.phone || user._id}`)
   }
@@ -512,7 +517,18 @@ export const getMe = asyncHandler(async (req, res) => {
 
 /** POST /auth/logout */
 export const logout = asyncHandler(async (req, res) => {
-  // Currently JWT is stateless, so we just return success.
-  // In the future, we could invalidate the token here (e.g., blocklist).
+  // JWT is stateless, but device tokens are not: detach any device tokens the client reports
+  // from EVERY account, so a logged-out device stops receiving pushes even if the separate
+  // /fcm-tokens/remove call failed or was never made.
+  const body = req.body || {}
+  const tokens = [body.fcmToken, body.token, ...(Array.isArray(body.tokens) ? body.tokens : [])]
+    .filter((t) => typeof t === 'string' && t.trim())
+    .map((t) => t.trim())
+  if (tokens.length) {
+    await User.updateMany(
+      { $or: [{ fcmTokens: { $in: tokens } }, { fcmTokenMobile: { $in: tokens } }] },
+      { $pull: { fcmTokens: { $in: tokens }, fcmTokenMobile: { $in: tokens } } },
+    )
+  }
   return sendSuccess(res, { message: 'Logged out successfully' })
 })

@@ -38,8 +38,8 @@ export function useAuth() {
     }
     try {
       // Disassociate and clean up FCM token from backend
-      await unregisterFCMToken()
-      await apiRequest('/auth/logout', { method: 'POST' })
+      const removed = await unregisterFCMToken()
+      await apiRequest('/auth/logout', { method: 'POST', body: { tokens: removed || [] } })
     } catch (e) {
       // Ignore network errors on logout
     }

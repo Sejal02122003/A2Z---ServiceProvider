@@ -295,6 +295,13 @@ export async function registerFCMToken(forceUpdate = false) {
 
 // Unregister and disassociate FCM token from backend upon logout
 export async function unregisterFCMToken() {
+  const collected = new Set();
+  try {
+    const w = localStorage.getItem('fcm_token_web');
+    if (w) collected.add(w);
+    const n = localStorage.getItem(NATIVE_TOKEN_KEY);
+    if (n) collected.add(n);
+  } catch {}
   try {
     // Remove both the token we recorded and the device's live native token (they can differ
     // if local storage was cleared or the token rotated), so nothing is left behind.
@@ -305,6 +312,7 @@ export async function unregisterFCMToken() {
       const live = await getNativeFcmToken();
       if (live) nativeTokens.add(live);
     }
+    nativeTokens.forEach((t) => collected.add(t));
     await Promise.all([...nativeTokens].map((t) =>
       apiRequest('/fcm-tokens/remove', {
         method: 'DELETE',
@@ -351,6 +359,7 @@ export async function unregisterFCMToken() {
       }
     } catch {}
   }
+  return [...collected];
 }
 
 // Send test push notification to the logged-in user
