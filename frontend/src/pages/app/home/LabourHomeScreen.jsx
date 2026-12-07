@@ -7,10 +7,8 @@ import {
   Award,
   Bell,
   Building2,
-  CalendarClock,
   Check,
   CheckCircle2,
-  ChevronDown,
   ChevronRight,
   Clock,
   Crown,
@@ -64,7 +62,6 @@ import { bookingsApi } from '../../../api/bookingsApi.js'
 import { broadcastsApi } from '../../../api/broadcastsApi.js'
 import { withdrawalsApi } from '../../../api/withdrawalsApi.js'
 import { getPublicSettings } from '../../../api/adminSettingsApi.js'
-import { updateLabourSchedule } from '../../../api/userLabourApi.js'
 import { vendorTrialApi } from '../../../api/vendorTrialApi.js'
 import { readWalletState, subscribeWallet } from '../../../lib/labourWalletStorage.js'
 import {
@@ -139,13 +136,6 @@ function SafetyBannerIcon({ icon }) {
 /**
  * Worker home — attendance-first dashboard with jobs, earnings, site info, and safety.
  */
-// Same rule as dispatch (broadcastService.shouldEnforceSchedule): the schedule given at signup
-// (Mon-Sat 09:00-17:00) is not real working hours until the provider saves or changes it.
-function isUntouchedDefaultSchedule(schedule) {
-  return schedule.length === 7 && schedule.every((s) =>
-    s.startTime === '09:00' && s.endTime === '17:00' && (s.isAvailable !== false) === (s.day !== 'Sunday'))
-}
-
 export function LabourHomeScreen({ user }) {
   const reduce = useReducedMotion()
   const navigate = useNavigate()
@@ -315,52 +305,14 @@ export function LabourHomeScreen({ user }) {
   const [safetyIdx, setSafetyIdx] = useState(0)
   const [appLocation, setAppLocation] = useState(() => readAppUserLocation())
   const [workAreaModalOpen, setWorkAreaModalOpen] = useState(false)
-  const [timeManagementOpen, setTimeManagementOpen] = useState(false)
   const [notifTick, setNotifTick] = useState(0)
   const [assignmentDetailOpen, setAssignmentDetailOpen] = useState(false)
   const { online, setOnline } = useLabourPresence()
-  const [schedule, setSchedule] = useState(() => {
-    return user?.labourProfile?.schedule && user.labourProfile.schedule.length === 7
-      ? user.labourProfile.schedule
-      : [
-        { day: 'Monday', startTime: '09:00', endTime: '17:00', isAvailable: true },
-        { day: 'Tuesday', startTime: '09:00', endTime: '17:00', isAvailable: true },
-        { day: 'Wednesday', startTime: '09:00', endTime: '17:00', isAvailable: true },
-        { day: 'Thursday', startTime: '09:00', endTime: '17:00', isAvailable: true },
-        { day: 'Friday', startTime: '09:00', endTime: '17:00', isAvailable: true },
-        { day: 'Saturday', startTime: '09:00', endTime: '17:00', isAvailable: true },
-        { day: 'Sunday', startTime: '09:00', endTime: '17:00', isAvailable: false },
-      ]
-  })
-
-  const [scheduleSaved, setScheduleSaved] = useState(false)
-  const enforceSchedule = scheduleSaved
-    || user?.labourProfile?.scheduleCustomized === true
-    || !isUntouchedDefaultSchedule(schedule)
-
-  const isScheduleOffline = useMemo(() => {
-    if (!online || !enforceSchedule) return false
-    const days = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
-    const currentDay = days[new Date().getDay()]
-    const todaySchedule = schedule.find(s => s.day === currentDay)
-
-    if (!todaySchedule || !todaySchedule.isAvailable) return true
-
-    const now = new Date()
-    const hh = String(now.getHours()).padStart(2, '0')
-    const mm = String(now.getMinutes()).padStart(2, '0')
-    const currentIstStr = `${hh}:${mm}`
-
-    if (currentIstStr < todaySchedule.startTime || currentIstStr > todaySchedule.endTime) {
-      return true
-    }
-    return false
-  }, [online, schedule, enforceSchedule])
 
   // Automatically sync provider coordinates and online/offline status on mount & presence change
   useEffect(() => {
     if (!user || user.id === 'guest' || user._id === 'guest') return
-    const targetStatus = (!online || isScheduleOffline) ? 'offline' : 'available'
+    const targetStatus = !online ? 'offline' : 'available'
     // Dispatch uses the device GPS only, never a manually chosen work area
     const syncStatus = (coords) => {
       import('../../../api/locationApi.js').then(({ updateLabourLocation, updateLabourStatus }) => {
@@ -378,7 +330,7 @@ export function LabourHomeScreen({ user }) {
       syncStatus(null)
     }
     // appLocation: re-send GPS once the provider grants location after this screen has already loaded
-  }, [user, online, isScheduleOffline, appLocation])
+  }, [user, online, appLocation])
 
   const firstName = user?.fullName?.split(/\s/)?.[0]
   const greeting = getTimeGreeting()
@@ -741,35 +693,31 @@ export function LabourHomeScreen({ user }) {
             <div data-guide="duty-toggle" className="mt-4 flex items-center justify-between rounded-xl border border-white/20 bg-white/10 px-3.5 py-2.5 backdrop-blur-md">
               <div className="flex items-center gap-2.5">
                 <span className="relative flex h-3 w-3">
-                  {online && !isScheduleOffline ? (
+                  {online ? (
                     <>
                       <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75"></span>
                       <span className="relative inline-flex h-3 w-3 rounded-full bg-emerald-500"></span>
                     </>
                   ) : (
-                    <span className={`inline-flex h-3 w-3 rounded-full ${isScheduleOffline ? 'bg-amber-400' : 'bg-slate-400'}`}></span>
+                    <span className="inline-flex h-3 w-3 rounded-full bg-slate-400"></span>
                   )}
                 </span>
                 <div>
                   <div className="flex items-center gap-1.5">
                     <span className="text-xs font-black text-white">
-                      {!online ? 'You are Offline' : isScheduleOffline ? 'Offline (Schedule)' : 'You are Online'}
+                      {online ? 'You are Online' : 'You are Offline'}
                     </span>
                     <span className={`rounded-full px-1.5 py-0.5 text-[9px] font-black uppercase tracking-wider ${!online
                       ? 'bg-slate-700/80 text-slate-300'
-                      : isScheduleOffline
-                        ? 'bg-amber-500/30 text-amber-200 border border-amber-400/40'
-                        : 'bg-emerald-500/30 text-emerald-200 border border-emerald-400/40'
+                      : 'bg-emerald-500/30 text-emerald-200 border border-emerald-400/40'
                       }`}>
-                      {!online ? 'Off Duty' : isScheduleOffline ? 'Schedule Off' : 'On Duty'}
+                      {online ? 'On Duty' : 'Off Duty'}
                     </span>
                   </div>
                   <p className="text-[10px] text-white/70">
-                    {!online
-                      ? 'Offline — will not receive broadcast bookings or sound'
-                      : isScheduleOffline
-                        ? 'Outside working hours in Time Management'
-                        : 'Receiving broadcasts & alert sound (open or closed)'}
+                    {online
+                      ? 'Receiving broadcasts & alert sound (open or closed)'
+                      : 'Offline — will not receive broadcast bookings or sound'}
                   </p>
                 </div>
               </div>
@@ -1051,147 +999,6 @@ export function LabourHomeScreen({ user }) {
             </div>
           </motion.div>
         )}
-
-        {isScheduleOffline && (
-          <motion.div
-            initial={{ opacity: 0, y: -10 }}
-            animate={{ opacity: 1, y: 0 }}
-            className="flex items-start gap-3 rounded-2xl bg-white/90 backdrop-blur-md border border-amber-200 p-4 shadow-xl shadow-amber-900/5 relative overflow-hidden"
-          >
-            <div className="pointer-events-none absolute -right-6 -top-6 text-amber-500/10" aria-hidden>
-              <AlertCircle className="h-24 w-24" />
-            </div>
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-amber-100 text-amber-600 relative z-10">
-              <AlertCircle className="h-5 w-5" aria-hidden />
-            </div>
-            <div className="relative z-10 flex-1">
-              <h3 className="text-sm font-extrabold text-slate-900">Currently Offline (Schedule)</h3>
-              <p className="mt-1 text-[13px] font-medium text-slate-600 leading-relaxed">
-                Your global toggle is on, but your current schedule shows you are offline or outside working hours. You will not receive any instant or scheduled bookings right now.
-              </p>
-            </div>
-          </motion.div>
-        )}
-
-        {/* Time Management Section */}
-        <motion.section
-          initial={reduce ? false : { opacity: 0, y: 10 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.04 }}
-          aria-labelledby="time-management-heading"
-          data-guide="time-management"
-        >
-          <GlassPanel className="border-slate-200/90 p-4">
-            <button
-              type="button"
-              onClick={() => setTimeManagementOpen(!timeManagementOpen)}
-              className="flex w-full items-center justify-between text-left focus:outline-none"
-            >
-              <div className="flex flex-col items-start">
-                <h2 id="time-management-heading" className="text-base font-extrabold text-slate-900">
-                  Time Management
-                </h2>
-                <span className="text-[11px] font-semibold text-slate-500 mt-0.5 uppercase tracking-wide">
-                  {new Date().toLocaleDateString('en-US', { weekday: 'short', year: 'numeric', month: 'short', day: 'numeric' })}
-                </span>
-              </div>
-              <ChevronDown
-                className={`h-5 w-5 text-slate-400 transition-transform ${timeManagementOpen ? 'rotate-180' : ''}`}
-                aria-hidden
-              />
-            </button>
-            <AnimatePresence initial={false}>
-              {timeManagementOpen && (
-                <motion.div
-                  initial={{ height: 0, opacity: 0, marginTop: 0 }}
-                  animate={{ height: 'auto', opacity: 1, marginTop: 16 }}
-                  exit={{ height: 0, opacity: 0, marginTop: 0 }}
-                  className="overflow-hidden"
-                >
-                  <div className="space-y-4">
-                    {schedule.map((daySchedule, idx) => (
-                      <div key={daySchedule.day} className="flex flex-wrap items-center justify-between gap-y-3 gap-x-2 border-b border-slate-100 pb-3 last:border-0 last:pb-0">
-                        <div className="w-24 shrink-0 font-medium text-slate-700 text-sm order-1">
-                          {daySchedule.day}
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const newSchedule = [...schedule];
-                            newSchedule[idx] = { ...newSchedule[idx], isAvailable: !newSchedule[idx].isAvailable };
-                            setSchedule(newSchedule);
-                          }}
-                          className={`relative ml-2 inline-flex h-6 w-11 shrink-0 cursor-pointer items-center justify-center rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-brand focus:ring-offset-2 order-2 sm:order-3 ${daySchedule.isAvailable ? 'bg-brand' : 'bg-slate-300'
-                            }`}
-                          role="switch"
-                          aria-checked={daySchedule.isAvailable}
-                        >
-                          <span className="sr-only">Toggle {daySchedule.day} availability</span>
-                          <span
-                            aria-hidden="true"
-                            className={`pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out ${daySchedule.isAvailable ? 'translate-x-2.5' : '-translate-x-2.5'
-                              }`}
-                          />
-                        </button>
-                        <div className="w-full sm:w-auto sm:flex-1 flex items-center gap-2 order-3 sm:order-2">
-                          <input
-                            type="time"
-                            value={daySchedule.startTime}
-                            onChange={(e) => {
-                              const newSchedule = [...schedule];
-                              newSchedule[idx] = { ...newSchedule[idx], startTime: e.target.value };
-                              setSchedule(newSchedule);
-                            }}
-                            disabled={!daySchedule.isAvailable}
-                            className="w-full rounded-md border border-slate-300 px-2 py-1.5 text-xs text-slate-900 bg-slate-50 focus:border-brand focus:ring-1 focus:ring-brand disabled:opacity-50"
-                          />
-                          <span className="text-xs text-slate-500">to</span>
-                          <input
-                            type="time"
-                            value={daySchedule.endTime}
-                            onChange={(e) => {
-                              const newSchedule = [...schedule];
-                              newSchedule[idx] = { ...newSchedule[idx], endTime: e.target.value };
-                              setSchedule(newSchedule);
-                            }}
-                            disabled={!daySchedule.isAvailable}
-                            className="w-full rounded-md border border-slate-300 px-2 py-1.5 text-xs text-slate-900 bg-slate-50 focus:border-brand focus:ring-1 focus:ring-brand disabled:opacity-50"
-                          />
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-
-
-                  <AppPrimaryButton
-                    type="button"
-                    onClick={async () => {
-                      try {
-                        await updateLabourSchedule(schedule)
-                        setScheduleSaved(true)
-                        const days = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
-                        const currentDay = days[new Date().getDay()]
-                        const todayEntry = schedule.find(s => s.day === currentDay)
-                        const isOff = !todayEntry || !todayEntry.isAvailable
-                        import('../../../api/locationApi.js').then(({ updateLabourStatus }) => {
-                          updateLabourStatus(isOff || !online ? 'offline' : 'available').catch(() => { })
-                        })
-                        showToast(isOff ? 'Schedule saved. You are OFFLINE for today.' : 'Time schedule saved successfully')
-                        setTimeManagementOpen(false)
-                      } catch (err) {
-                        showToast(err?.message || 'Failed to save schedule')
-                      }
-                    }}
-                    className="mt-5 w-full py-3.5 text-sm shadow-lg shadow-brand/25"
-                  >
-                    <CalendarClock className="mr-2 h-4 w-4" aria-hidden />
-                    Save Schedule
-                  </AppPrimaryButton>
-                </motion.div>
-              )}
-            </AnimatePresence>
-          </GlassPanel>
-        </motion.section>
 
         {/* 4. Today's job */}
         <motion.section

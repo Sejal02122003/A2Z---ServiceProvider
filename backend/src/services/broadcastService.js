@@ -30,42 +30,6 @@ function formatDurationHuman(mins) {
   return `${m} mins`
 }
 
-// The schedule every provider gets at signup (see User.js). A provider who never opened
-// Time Management still has this, so it must not be treated as real working hours.
-const DEFAULT_SCHEDULE_SIGNATURE = [
-  'Monday|09:00|17:00|true',
-  'Tuesday|09:00|17:00|true',
-  'Wednesday|09:00|17:00|true',
-  'Thursday|09:00|17:00|true',
-  'Friday|09:00|17:00|true',
-  'Saturday|09:00|17:00|true',
-  'Sunday|09:00|17:00|false',
-].join(';')
-
-function isUntouchedDefaultSchedule(schedule) {
-  if (!Array.isArray(schedule) || schedule.length !== 7) return false
-  const order = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']
-  const byDay = new Map(schedule.map((s) => [s.day, s]))
-  const signature = order
-    .map((d) => {
-      const s = byDay.get(d)
-      return s ? `${d}|${s.startTime}|${s.endTime}|${s.isAvailable !== false}` : `${d}|missing`
-    })
-    .join(';')
-  return signature === DEFAULT_SCHEDULE_SIGNATURE
-}
-
-/**
- * Only enforce a provider's working hours when they actually set them:
- * either they saved their schedule (scheduleCustomized) or it differs from the signup default.
- */
-function shouldEnforceSchedule(labourProfile) {
-  const schedule = labourProfile?.schedule || []
-  if (schedule.length === 0) return false
-  if (labourProfile?.scheduleCustomized === true) return true
-  return !isUntouchedDefaultSchedule(schedule)
-}
-
 /**
  * Starts the flash broadcast for a new booking based on a radius zone.
  */
@@ -285,104 +249,23 @@ export async function startBroadcastCycle(bookingId) {
     console.log('[BROADCAST] 0 providers offering the requested service(s) were found in the system. Preserving provider isolation (no unrelated fallback).')
   }
 
-  const to24Hour = (timeStr) => {
-    if (!timeStr) return ''
-    const s = String(timeStr).trim().toUpperCase()
-    if (s === 'MORNING') return '09:00'
-    if (s === 'AFTERNOON') return '13:00'
-    if (s === 'EVENING') return '17:00'
-    const cleanStr = s.split(/[–\-]/)[0].trim()
-    const match = cleanStr.match(/(\d+):(\d+)\s?(AM|PM)?/i)
-    if (!match) return timeStr
-    let [, h, m, ampm] = match
-    h = parseInt(h, 10)
-    if (ampm) {
-      if (ampm.toUpperCase() === 'PM' && h < 12) h += 12
-      if (ampm.toUpperCase() === 'AM' && h === 12) h = 0
-    }
-    return `${String(h).padStart(2, '0')}:${m.padStart(2, '0')}`
-  }
-
-  const getIstDayAndTime = (dateObj) => {
-    const options = { timeZone: 'Asia/Kolkata', weekday: 'long', hour: '2-digit', minute: '2-digit', hour12: false }
-    const formatter = new Intl.DateTimeFormat('en-US', options)
-    const parts = formatter.formatToParts(dateObj)
-    let day = '', hour = '', minute = ''
-    for (const part of parts) {
-      if (part.type === 'weekday') day = part.value
-      if (part.type === 'hour') hour = part.value
-      if (part.type === 'minute') minute = part.value
-    }
-    if (hour === '24') hour = '00'
-    return { day, timeStr: `${hour}:${minute}` }
-  }
-
-  const targetDate = (booking.type === 'SCHEDULED' && booking.scheduledAt) ? new Date(booking.scheduledAt) : new Date()
-  const { day: targetDayName, timeStr: currentIstTimeStr } = getIstDayAndTime(targetDate)
-  const targetStartTimeStr = to24Hour(booking.timeSlot) || currentIstTimeStr
-  const targetEndTimeStr = to24Hour(booking.endTime)
-
-  console.log(`[BROADCAST] Target context: type=${booking.type}, targetDay=${targetDayName}, targetStartTime=${targetStartTimeStr}, targetEndTime=${targetEndTimeStr || 'none'}, currentIST=${currentIstTimeStr}`)
-
+  // Booking eligibility is controlled strictly by the provider's On/Off toggle and Location
   const potentialLaborers = potentialLaborersRaw.filter(labor => {
-    // 1. If worker's global status is explicitly offline, exclude them immediately
     if (labor.labourProfile?.availabilityStatus === 'offline') {
       console.log(`[BROADCAST] Excluding provider ${labor.fullName || labor.phone} - availabilityStatus is 'offline'`)
       auditSet(labor._id, 'EXCLUDED', 'Marked offline (availability switched off)')
       return false
     }
 
-    const schedule = labor.labourProfile?.schedule || []
-    if (shouldEnforceSchedule(labor.labourProfile)) {
-      const dayEntry = schedule.find(s => s.day === targetDayName)
-      if (dayEntry) {
-        // 2. If the toggle for this day is turned off in Time Management, they are OFFLINE
-        if (dayEntry.isAvailable === false) {
-          console.log(`[BROADCAST] Excluding provider ${labor.fullName || labor.phone} - offline on ${targetDayName} (Time Management toggle is OFF)`)
-          auditSet(labor._id, 'EXCLUDED', `Working hours: ${targetDayName} is switched OFF in Time Management`)
-          return false
-        }
-
-        const sTime = to24Hour(dayEntry.startTime || '00:00')
-        const eTime = to24Hour(dayEntry.endTime || '23:59')
-
-        if (booking.type === 'INSTANT') {
-          // 3. For instant booking, if current IST time is outside working hours, they are OFFLINE
-          if (currentIstTimeStr < sTime || currentIstTimeStr > eTime) {
-            console.log(`[BROADCAST] Excluding provider ${labor.fullName || labor.phone} - outside working hours ${sTime}-${eTime} on ${targetDayName} (current IST: ${currentIstTimeStr})`)
-            auditSet(labor._id, 'EXCLUDED', `Working hours: ${targetDayName} hours are ${sTime}-${eTime}, booking arrived at ${currentIstTimeStr} IST`)
-            return false
-          }
-        } else {
-          // 4. For scheduled jobs, check target booking time against working hours
-          let effectiveEndTime = eTime
-          if (eTime === '17:00' && targetStartTimeStr > '17:00' && targetStartTimeStr <= '23:00') {
-            effectiveEndTime = '23:00'
-          }
-
-          if (targetStartTimeStr && (targetStartTimeStr < sTime || targetStartTimeStr > effectiveEndTime)) {
-            console.log(`[BROADCAST] Excluding provider ${labor.fullName || labor.phone} - target start time ${targetStartTimeStr} outside working hours ${sTime}-${effectiveEndTime}`)
-            auditSet(labor._id, 'EXCLUDED', `Working hours: ${targetDayName} hours are ${sTime}-${effectiveEndTime}, job starts ${targetStartTimeStr}`)
-            return false
-          }
-          if (targetEndTimeStr && targetEndTimeStr > effectiveEndTime) {
-            console.log(`[BROADCAST] Excluding provider ${labor.fullName || labor.phone} - target end time ${targetEndTimeStr} outside ${effectiveEndTime}`)
-            auditSet(labor._id, 'EXCLUDED', `Working hours: job ends ${targetEndTimeStr}, after ${targetDayName} closing time ${effectiveEndTime}`)
-            return false
-          }
-        }
-      }
-    }
-
     return true
   })
 
-  console.log(`[BROADCAST] Potential online labourers after schedule filter: ${potentialLaborers.length}`)
+  console.log(`[BROADCAST] Potential online labourers: ${potentialLaborers.length}`)
 
   let eligibleToConsider = potentialLaborers
 
   if (eligibleToConsider.length === 0) {
-    console.warn(`[BROADCAST] Booking ${booking._id}: No online/available service providers found for ${targetDayName} at current time. Providers are offline or outside schedule.`)
+    console.warn(`[BROADCAST] Booking ${booking._id}: No online/available service providers found right now.`)
     await persistAudit()
     await markBookingFailed(booking, `No available service providers online right now`)
     return

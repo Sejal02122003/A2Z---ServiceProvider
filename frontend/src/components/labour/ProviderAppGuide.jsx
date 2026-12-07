@@ -122,11 +122,6 @@ const TOUR_STEPS = [
     text: 'Tap here to check your balance and recharge.',
   },
   {
-    id: 'time-management',
-    title: 'Working hours',
-    text: 'Choose the days and times you want to work. You get jobs only in these hours.',
-  },
-  {
     id: 'quick-actions',
     title: 'Shortcuts',
     text: 'Open My Jobs, Earnings, Wallet, Support and more from here. Swipe to see all.',

@@ -30,7 +30,7 @@ function assert(condition, message) {
 
 async function runTestSuite() {
   console.log('=================================================================')
-  console.log('   BROADCAST ONLINE / OFFLINE (TIME MANAGEMENT) FILTER TESTS    ')
+  console.log('   BROADCAST ONLINE / OFFLINE (ON/OFF TOGGLE) FILTER TESTS    ')
   console.log('=================================================================\n')
 
   try {
@@ -219,19 +219,19 @@ async function runTestSuite() {
 
     assert(
       notifiedLaborIds.includes(providerOnline._id.toString()),
-      'Provider 1 (Online & within Time Management schedule) RECEIVED broadcast'
+      'Provider 1 (Online status) RECEIVED broadcast'
     )
     assert(
-      !notifiedLaborIds.includes(providerScheduleOffline._id.toString()),
-      'Provider 2 (Time Management toggle OFF for today) was EXCLUDED from broadcast'
+      notifiedLaborIds.includes(providerScheduleOffline._id.toString()),
+      'Provider 2 (Online despite schedule day OFF) RECEIVED broadcast'
     )
     assert(
       !notifiedLaborIds.includes(providerGlobalOffline._id.toString()),
       'Provider 3 (Availability status explicitly OFFLINE) was EXCLUDED from broadcast'
     )
     assert(
-      !notifiedLaborIds.includes(providerOutHours._id.toString()),
-      'Provider 4 (Outside scheduled working hours) was EXCLUDED from broadcast'
+      notifiedLaborIds.includes(providerOutHours._id.toString()),
+      'Provider 4 (Online regardless of schedule hours) RECEIVED broadcast'
     )
 
     // Clean up
