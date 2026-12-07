@@ -359,6 +359,13 @@ const userSchema = new mongoose.Schema(
       type: [String],
       default: []
     },
+    // Every device token this account ever registered (capped). NEVER used for sending —
+    // only for fraud signals such as two referral accounts on the same phone.
+    knownDeviceTokens: {
+      type: [String],
+      default: [],
+      select: false,
+    },
     welcomeKit: {
       type: welcomeKitSchema,
       default: () => ({

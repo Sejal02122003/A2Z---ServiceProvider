@@ -19,6 +19,7 @@ import { validateName } from '../utils/nameNormalization.js'
 import { IdentityVerification } from '../models/IdentityVerification.js'
 import { logIdentityAudit } from '../services/identityVerificationService.js'
 import { IDENTITY_AUDIT_ACTIONS } from '../models/IdentityAuditLog.js'
+import { extractToken, registerDeviceToken } from '../services/deviceTokenService.js'
 import {
   notifyPaymentApproved,
   notifyPaymentRejected,
@@ -165,18 +166,13 @@ export const updateMe = asyncHandler(async (req, res) => {
   }
 
   // Allow mobile or web to sync FCM token via updateMe
-  const rawFcmToken = req.body.fcmToken ?? req.body.token ?? req.body.deviceToken ?? req.body.fcm_token
-  if (rawFcmToken) {
-    const fcmStr = typeof rawFcmToken === 'string' ? rawFcmToken.trim() : (rawFcmToken && typeof rawFcmToken === 'object' ? String(rawFcmToken.token || rawFcmToken.fcmToken || '').trim() : '')
-    if (fcmStr) {
-      const platform = String(req.body.platform || 'mobile').toLowerCase()
-      const tokenField = platform === 'web' ? 'fcmTokens' : 'fcmTokenMobile'
-      if (!Array.isArray(user[tokenField])) user[tokenField] = []
-      if (!user[tokenField].includes(fcmStr)) {
-        user[tokenField].push(fcmStr)
-        console.log(`[USER UPDATE] Added ${platform} FCM token to user ${user.phone || user._id}`)
-      }
-    }
+  // Same rules as POST /notifications/token (one device -> one account).
+  const fcmStr = extractToken(req.body)
+  if (fcmStr) {
+    const platform = req.body.platform || 'mobile'
+    // Atomic update; this doc's fcm arrays stay unmodified, so user.save() below won't touch them.
+    await registerDeviceToken(user._id, fcmStr, platform)
+    console.log(`[USER UPDATE] Linked ${platform} FCM token to user ${user.phone || user._id}`)
   }
 
   const onlyPhotoChange =

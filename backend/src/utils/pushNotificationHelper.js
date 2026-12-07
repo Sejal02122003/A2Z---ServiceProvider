@@ -166,54 +166,32 @@ export async function sendNotificationToUser(userId, payload, includeMobile = tr
     // FCM ignores the `android` block for such tokens and only honours `webpush`. Without
     // `Urgency: high` the push is sent as "normal" urgency and Android defers it while the device
     // is idle / the browser is closed — it then only shows up when the app is opened again.
+    //
+    // Web pushes are DATA-ONLY on purpose: with a `notification` block the Firebase SW SDK
+    // auto-displays it AND our firebase-messaging-sw.js `push` listener displays it again
+    // (double notification). The service worker is the single place that shows web pushes,
+    // and it skips the banner when the app is open on screen (the page shows it in-app).
     const webpushConfig = {
       headers: {
         Urgency: 'high',
         TTL: '86400', // 24 hours
-      },
-      notification: {
-        title: finalTitle,
-        body: finalBody,
-        icon: payload.icon || '/logo.png',
-        badge: '/logo.png',
-        tag: bookingId ? `booking-${bookingId}` : (payload.tag || (isBookingOffer ? 'new_booking_alerts_v2' : 'a2z-push')),
-        renotify: true,
-        requireInteraction: isBookingOffer,
-        silent: false,
-        sound: isBookingOffer ? '/alert.mp3' : undefined,
-        vibrate: isBookingOffer ? [500, 200, 500, 200, 500, 200, 800] : [200, 100, 200],
-        actions: isBookingOffer
-          ? [
-              { action: 'open_booking', title: '⚡ View & Accept Job' },
-              { action: 'dismiss', title: 'Dismiss' },
-            ]
-          : [],
       },
       fcmOptions: {
         link: targetUrl,
       },
     };
 
-    // 1. Dispatch to Web Tokens (PWA / Browser / Mobile WebViews)
+    // 1. Dispatch to Web Tokens (browser / PWA, incl. Chrome on Android)
     if (webTokens.length > 0) {
       const webMessage = {
-        notification: {
-          title: finalTitle,
-          body: finalBody,
-        },
-        data: baseDataPayload,
-        android: {
-          priority: 'high',
-          ttl: 86400 * 1000, // 24 hours TTL so sleeping/locked phones receive it without timeout drop
-          notification: androidNotificationConfig,
+        data: {
+          ...baseDataPayload,
+          icon: payload.icon || '/logo.png',
+          tag: bookingId ? `booking-${bookingId}` : (payload.tag || (isBookingOffer ? 'new_booking_alerts_v2' : 'a2z-push')),
         },
         webpush: webpushConfig,
         tokens: webTokens,
       };
-
-      if (payload.icon) {
-        webMessage.notification.imageUrl = payload.icon;
-      }
 
       try {
         const webResp = await admin.messaging().sendEachForMulticast(webMessage);

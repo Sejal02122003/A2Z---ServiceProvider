@@ -240,7 +240,13 @@ async function refereeBookings(referral) {
 const isKycVerified = (user) =>
   [user.labourProfile?.kycStatus, user.contractorProfile?.kycStatus].includes(KYC_STATUS.VERIFIED)
 
-const pushTokens = (user) => [...(user.fcmTokens || []), ...(user.fcmTokenMobile || [])]
+// Current tokens can never overlap (a device belongs to one account at a time), so use the
+// device history to spot two accounts that were used on the same phone.
+const pushTokens = (user) => [
+  ...(user.fcmTokens || []),
+  ...(user.fcmTokenMobile || []),
+  ...(user.knownDeviceTokens || []),
+]
 
 /** Suspicious signs about the two accounts and the order. Any flag sends the referral to review. */
 async function accountFlags(referral, referrer, referee, bookings) {
@@ -295,7 +301,10 @@ export async function evaluateReferral(referralId) {
   const settings = await getReferralSettings()
   if (!settings.enabled || !settings.programs[referral.program]?.enabled) return referral
 
-  const [referrer, referee] = await Promise.all([User.findById(referral.referrerId), User.findById(referral.refereeId)])
+  const [referrer, referee] = await Promise.all([
+    User.findById(referral.referrerId).select('+knownDeviceTokens'),
+    User.findById(referral.refereeId).select('+knownDeviceTokens'),
+  ])
   if (!referrer?.isActive || !referee?.isActive) return referral
   if (isProviderReferee(referral.program) && !isKycVerified(referee)) return referral
 

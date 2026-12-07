@@ -16,6 +16,23 @@ const VAPID_KEY = import.meta.env.VITE_FIREBASE_VAPID_KEY;
 const NATIVE_TOKEN_KEY = 'fcm_token_native';
 const FLUTTER_UA_MARKER = /A2ZFlutterApp/i;
 
+// The ONLY two backend routes for push tokens (web + Android APK):
+//   save   -> requires the logged-in user's JWT (sent automatically by apiRequest)
+//   remove -> no login needed; deletes the token from every account
+const TOKEN_SAVE_PATH = '/notifications/token';
+const TOKEN_REMOVE_PATH = '/notifications/remove-token';
+
+function isLoggedIn() {
+  return Boolean(store.getState()?.auth?.token);
+}
+
+function removeTokensOnServer(tokens) {
+  const list = [...new Set((tokens || []).filter(Boolean))];
+  if (!list.length) return Promise.resolve();
+  return apiRequest(TOKEN_REMOVE_PATH, { method: 'POST', body: { tokens: list }, skipAuth: true })
+    .catch((err) => console.warn('[PUSH] Token removal request failed:', err?.message || err));
+}
+
 let flutterBridgeReady = false;
 if (typeof window !== 'undefined') {
   window.addEventListener('flutterInAppWebViewPlatformReady', () => {
@@ -77,30 +94,29 @@ async function getNativeFcmToken() {
 }
 
 async function registerNativeFCMToken(forceUpdate = false) {
-  const state = store.getState();
-  const currentUserId = state?.auth?.user?._id;
+  // Never attach a device to an account unless someone is logged in.
+  if (!isLoggedIn()) return null;
+  const currentUserId = store.getState()?.auth?.user?._id;
   const syncedKey = `fcm_synced_native_${currentUserId || 'anon'}`;
 
   const token = await getNativeFcmToken();
-  if (!token) return null;
+  // The user may have logged out while we waited for the bridge.
+  if (!token || !isLoggedIn()) return null;
 
   if (!forceUpdate && sessionStorage.getItem(syncedKey) === token) {
     return token;
   }
 
-  // If the native token rotated, drop the old one from this account first.
+  // If the native token rotated, drop the old one first.
   const previousToken = localStorage.getItem(NATIVE_TOKEN_KEY);
   if (previousToken && previousToken !== token) {
-    await apiRequest('/fcm-tokens/remove', {
-      method: 'DELETE',
-      body: { token: previousToken, platform: 'android' },
-    }).catch(() => {});
+    await removeTokensOnServer([previousToken]);
   }
 
   console.log(`[PUSH][Flutter] Syncing native FCM token for user ${currentUserId || 'unknown'}...`);
-  const response = await apiRequest('/fcm-tokens/save', {
+  const response = await apiRequest(TOKEN_SAVE_PATH, {
     method: 'POST',
-    body: { token, platform: 'android', userId: currentUserId },
+    body: { token, platform: 'android' },
   });
 
   if (response?.success) {
@@ -259,19 +275,17 @@ export async function registerFCMToken(forceUpdate = false) {
     }
 
     token = token.trim();
+    // The user may have logged out while the token was being fetched.
+    if (!isLoggedIn()) return null;
 
-    // Detect if running inside Android WebView, Flutter wrapper, or mobile device
-    const isMobileClient =
-      typeof navigator !== 'undefined' &&
-      (/Android|wv|Mobile/i.test(navigator.userAgent) ||
-       Boolean(window.flutter_inappwebview) ||
-       Boolean(window.Flutter));
-    const detectedPlatform = isMobileClient ? 'mobile' : 'web';
+    // A token from the Firebase JS SDK is ALWAYS a Web Push token, even in Chrome on an
+    // Android phone, so it is registered as 'web' (it needs the webpush payload, not android).
+    const detectedPlatform = 'web';
 
     console.log(`[PUSH] Syncing FCM token to backend for user ${currentUserId || 'unknown'} (platform: ${detectedPlatform})...`);
-    const response = await apiRequest('/fcm-tokens/save', {
+    const response = await apiRequest(TOKEN_SAVE_PATH, {
       method: 'POST',
-      body: { token, platform: detectedPlatform, userId: currentUserId },
+      body: { token, platform: detectedPlatform },
     });
 
     if (response?.success) {
@@ -293,73 +307,69 @@ export async function registerFCMToken(forceUpdate = false) {
   }
 }
 
-// Unregister and disassociate FCM token from backend upon logout
-export async function unregisterFCMToken() {
-  const collected = new Set();
+function clearLocalTokenState() {
   try {
-    const w = localStorage.getItem('fcm_token_web');
-    if (w) collected.add(w);
-    const n = localStorage.getItem(NATIVE_TOKEN_KEY);
-    if (n) collected.add(n);
-  } catch {}
-  try {
-    // Remove both the token we recorded and the device's live native token (they can differ
-    // if local storage was cleared or the token rotated), so nothing is left behind.
-    const nativeTokens = new Set();
-    const recorded = localStorage.getItem(NATIVE_TOKEN_KEY);
-    if (recorded) nativeTokens.add(recorded);
-    if (isFlutterWrapper()) {
-      const live = await getNativeFcmToken();
-      if (live) nativeTokens.add(live);
-    }
-    nativeTokens.forEach((t) => collected.add(t));
-    await Promise.all([...nativeTokens].map((t) =>
-      apiRequest('/fcm-tokens/remove', {
-        method: 'DELETE',
-        body: { token: t, platform: 'android' },
-      }).catch((err) => console.warn('[PUSH][Flutter] Native token removal failed:', err?.message || err)),
-    ));
-  } catch (err) {
-    console.warn('[PUSH][Flutter] unregister native token error:', err?.message || err);
-  } finally {
-    localStorage.removeItem(NATIVE_TOKEN_KEY);
-    try {
-      for (let i = sessionStorage.length - 1; i >= 0; i--) {
-        const key = sessionStorage.key(i);
-        if (key && key.startsWith('fcm_synced_native_')) sessionStorage.removeItem(key);
-      }
-    } catch {}
-  }
-
-  try {
-    const savedToken = localStorage.getItem('fcm_token_web');
-    if (savedToken) {
-      await apiRequest('/fcm-tokens/remove', {
-        method: 'DELETE',
-        body: { token: savedToken, platform: 'web' },
-      }).catch((err) => console.warn('[PUSH] Token removal request failed:', err?.message || err));
-    }
-  } catch (err) {
-    console.warn('[PUSH] unregisterFCMToken error:', err?.message || err);
-  } finally {
     localStorage.removeItem('fcm_token_web');
-    // Clear all cached fcm sync flags
+    localStorage.removeItem('fcm_token_platform');
+    localStorage.removeItem(NATIVE_TOKEN_KEY);
+    for (let i = localStorage.length - 1; i >= 0; i--) {
+      const key = localStorage.key(i);
+      if (key && key.startsWith('fcm_synced_user_')) localStorage.removeItem(key);
+    }
+    for (let i = sessionStorage.length - 1; i >= 0; i--) {
+      const key = sessionStorage.key(i);
+      if (key && key.startsWith('fcm_synced_')) sessionStorage.removeItem(key);
+    }
+  } catch {}
+}
+
+let unregisterInFlight = null;
+
+/**
+ * Logout: detach this device from push notifications (standard production flow).
+ *  1. Collect every token this device may be registered with (web + native, recorded + live).
+ *  2. Delete them on the server (POST /notifications/remove-token; no login needed).
+ *  3. Invalidate the token at Firebase itself, so even a copy left anywhere can never deliver:
+ *     web -> deleteToken(); APK -> native "deleteFcmToken" bridge handler (if the app has it).
+ *  4. Clear local caches so the next login registers a fresh token.
+ * Returns the tokens it removed. Safe to call several times at once.
+ */
+export function unregisterFCMToken() {
+  if (unregisterInFlight) return unregisterInFlight;
+  unregisterInFlight = (async () => {
+    const tokens = new Set();
     try {
-      for (let i = localStorage.length - 1; i >= 0; i--) {
-        const key = localStorage.key(i);
-        if (key && key.startsWith('fcm_synced_user_')) {
-          localStorage.removeItem(key);
-        }
-      }
-      for (let i = sessionStorage.length - 1; i >= 0; i--) {
-        const key = sessionStorage.key(i);
-        if (key && key.startsWith('fcm_synced_')) {
-          sessionStorage.removeItem(key);
-        }
-      }
+      const web = localStorage.getItem('fcm_token_web');
+      if (web) tokens.add(web);
+      const native = localStorage.getItem(NATIVE_TOKEN_KEY);
+      if (native) tokens.add(native);
     } catch {}
-  }
-  return [...collected];
+
+    const inFlutter = isFlutterWrapper();
+    if (inFlutter) {
+      // The recorded token can differ from the live one (storage cleared / token rotated).
+      const live = await getNativeFcmToken().catch(() => null);
+      if (live) tokens.add(live);
+    }
+
+    await removeTokensOnServer([...tokens]);
+
+    if (inFlutter) {
+      try {
+        await window.flutter_inappwebview?.callHandler?.('deleteFcmToken');
+      } catch {
+        // Older APKs don't have this handler; the server-side removal above is what matters.
+      }
+    } else if (messaging && localStorage.getItem('fcm_token_web')) {
+      await deleteToken(messaging).catch(() => {});
+    }
+
+    clearLocalTokenState();
+    return [...tokens];
+  })().finally(() => {
+    unregisterInFlight = null;
+  });
+  return unregisterInFlight;
 }
 
 // Send test push notification to the logged-in user
@@ -374,6 +384,9 @@ export async function sendTestNotification() {
   });
   return response;
 }
+
+const DESKTOP_DEDUPE_MS = 15000;
+const recentDesktopNotifications = new Map();
 
 // Display native OS desktop notification directly
 export function showDesktopNotification({
@@ -390,6 +403,23 @@ export function showDesktopNotification({
   if (!('Notification' in window) || Notification.permission !== 'granted') {
     return null;
   }
+  if (!isLoggedIn()) return null;
+
+  // Background tab: the service worker already shows the FCM push for this event, so a
+  // socket-driven banner here would be a duplicate.
+  if (document.visibilityState === 'hidden' && localStorage.getItem('fcm_token_web')) {
+    return null;
+  }
+
+  // Socket event + FCM foreground message can describe the same alert; show it once.
+  const dedupeKey = `${title}|${body}`;
+  const now = Date.now();
+  for (const [key, at] of recentDesktopNotifications) {
+    if (now - at > DESKTOP_DEDUPE_MS) recentDesktopNotifications.delete(key);
+  }
+  if (recentDesktopNotifications.has(dedupeKey)) return null;
+  recentDesktopNotifications.set(dedupeKey, now);
+
   try {
     if (playAlert) {
       import('../utils/bookingSound.js').then(({ playBookingAlertSound }) => {
@@ -428,7 +458,9 @@ export function setupForegroundNotificationHandler(handler) {
   if (!messaging) return () => {};
   return onMessage(messaging, (payload) => {
     console.log('[PUSH] Foreground message received:', payload);
-    
+    // A push that reaches a logged-out page is stale (token removal still in flight): ignore it.
+    if (!isLoggedIn()) return;
+
     const rawType = (payload?.data?.type || '').toUpperCase();
     const isBookingAlert =
       rawType === 'NEW_BOOKING' ||
@@ -474,6 +506,8 @@ export async function initializePushNotifications() {
       nativeTokenListenerAttached = true;
       // Flutter dispatches this when firebase_messaging rotates the token (onTokenRefresh).
       window.addEventListener('a2z-native-fcm-token', () => {
+        // Token rotated: re-register only while logged in (registerNativeFCMToken checks too).
+        if (!isLoggedIn()) return;
         registerNativeFCMToken(true).catch((e) => console.warn('[PUSH][Flutter] Token refresh sync failed:', e));
       });
     }

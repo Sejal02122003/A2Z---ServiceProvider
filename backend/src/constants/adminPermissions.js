@@ -135,7 +135,6 @@ const SELF_RULES = [
   rule(['PATCH'], '/notifications/:oid/read'),
   rule(['DELETE'], '/notifications/:oid'),
   rule(['POST'], '/notifications/(read-all|token|remove-token)'),
-  rule(['POST', 'DELETE'], '/fcm-tokens/(save|mobile/save|remove)'),
   rule(READ, '/uploads/config'),
 ]
 const UPLOAD_RULE = rule(['POST'], '/uploads/(media|document)')

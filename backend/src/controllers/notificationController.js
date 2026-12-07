@@ -3,6 +3,12 @@ import { HTTP_STATUS, sendError, sendSuccess } from '../utils/apiResponse.js'
 import { InAppNotification } from '../models/InAppNotification.js'
 import { User } from '../models/User.js'
 import { sendNotificationToUser } from '../utils/pushNotificationHelper.js'
+import {
+  extractToken,
+  extractTokens,
+  registerDeviceToken,
+  unregisterDeviceTokens,
+} from '../services/deviceTokenService.js'
 
 /**
  * GET /api/v1/notifications
@@ -97,28 +103,14 @@ export const markAllNotificationsRead = asyncHandler(async (req, res) => {
 })
 
 /**
- * POST /api/v1/notifications/token
- * Save FCM registration token for Web or Mobile
+ * POST /api/v1/notifications/token   — THE ONE route that saves a push token (web + Android APK).
+ * Auth: Bearer JWT required. The account comes from the JWT only, never from the body,
+ * so a logged-out device can never (re)attach itself to an account.
+ * Body: { token: string, platform: 'web' | 'android' | 'mobile' }
  */
 export const saveFcmToken = asyncHandler(async (req, res) => {
   const body = req.body || {}
-  const platform = String(body.platform || 'web').toLowerCase()
-  const rawToken =
-    body.token ??
-    body.fcmToken ??
-    body.fcm_token ??
-    body.deviceToken ??
-    body.device_token ??
-    body.registrationToken ??
-    body.registration_token
-
-  const token =
-    typeof rawToken === 'string'
-      ? rawToken.trim()
-      : rawToken && typeof rawToken === 'object'
-      ? String(rawToken.token || rawToken.fcmToken || rawToken.deviceToken || '').trim()
-      : ''
-
+  const token = extractToken(body)
   if (!token) {
     return sendError(res, {
       message: 'Token is required and must be a valid non-empty string',
@@ -127,66 +119,27 @@ export const saveFcmToken = asyncHandler(async (req, res) => {
     })
   }
 
-  let userId = req.user?._id
-  if (!userId && body.userId) {
-    userId = body.userId
-  }
-  if (!userId && body.phone) {
-    const { normalizeIndianPhone } = await import('../utils/phone.js')
-    const cleanPhone = normalizeIndianPhone(body.phone) || String(body.phone).replace(/\D/g, '').slice(-10)
-    const foundUser = await User.findOne({ phone: cleanPhone })
-    if (foundUser) userId = foundUser._id
-  }
-
-  if (!userId) {
-    return sendError(res, { message: 'Authentication required. Please log in or provide userId/phone.', statusCode: HTTP_STATUS.UNAUTHORIZED })
-  }
-
-  const userAgent = String(req.headers['user-agent'] || '')
-  const isMobileClient = platform === 'mobile' || platform === 'android' || /Android|Mobile|wv/i.test(userAgent)
-
-  const tokenField = isMobileClient ? 'fcmTokenMobile' : 'fcmTokens'
-  const updateQuery = isMobileClient
-    ? { $addToSet: { fcmTokenMobile: token, fcmTokens: token } }
-    : { $addToSet: { fcmTokens: token } }
-
-  const updatedUser = await User.findByIdAndUpdate(
-    userId,
-    updateQuery,
-    { new: true, select: 'phone role fcmTokens fcmTokenMobile' },
-  )
-
-  if (!updatedUser) {
+  const result = await registerDeviceToken(req.user._id, token, body.platform || 'web')
+  if (!result) {
     return sendError(res, { message: 'User not found', statusCode: HTTP_STATUS.NOT_FOUND })
   }
 
-  const tokens = Array.isArray(updatedUser[tokenField]) ? updatedUser[tokenField] : []
-  if (tokens.length > 30) {
-    const trimmed = tokens.slice(-30)
-    await User.findByIdAndUpdate(userId, { $set: { [tokenField]: trimmed } })
-  }
-
-  console.log(`[FCM Notification Save] Saved ${platform} token for user ${updatedUser.phone || userId}`)
-  return sendSuccess(res, { message: 'FCM token registered successfully' })
+  console.log(`[FCM] Token saved (${result.platform}) for user ${result.user.phone || req.user._id} | web=${result.web} mobile=${result.mobile}`)
+  return sendSuccess(res, {
+    message: 'FCM token registered successfully',
+    data: { platform: result.platform, webTokens: result.web, mobileTokens: result.mobile },
+  })
 })
 
 /**
- * POST /api/v1/notifications/remove-token
- * De-register FCM token on logout
+ * POST|DELETE /api/v1/notifications/remove-token   — THE ONE route that deletes a push token.
+ * Auth: not required (the session may already be expired at logout). Holding the token proves
+ * the device; it is removed from EVERY account so that device gets no more pushes.
+ * Body: { token: string } or { tokens: string[] }
  */
 export const removeFcmToken = asyncHandler(async (req, res) => {
-  const body = req.body || {}
-  const platform = String(body.platform || 'web').toLowerCase()
-  const rawToken = body.token
-
-  const token =
-    typeof rawToken === 'string'
-      ? rawToken.trim()
-      : rawToken && typeof rawToken.token === 'string'
-      ? rawToken.token.trim()
-      : ''
-
-  if (!token) {
+  const tokens = extractTokens(req.body || {})
+  if (!tokens.length) {
     return sendError(res, {
       message: 'Token is required and must be a valid non-empty string',
       statusCode: HTTP_STATUS.BAD_REQUEST,
@@ -194,18 +147,9 @@ export const removeFcmToken = asyncHandler(async (req, res) => {
     })
   }
 
-  const userId = req.user?._id
-  if (!userId) {
-    return sendSuccess(res, { message: 'FCM token removed successfully' })
-  }
-
-  // Mobile tokens are saved into BOTH fcmTokenMobile and fcmTokens, so pull from both;
-  // otherwise a logged-out phone keeps receiving pushes.
-  await User.findByIdAndUpdate(userId, {
-    $pull: { fcmTokens: token, fcmTokenMobile: token },
-  })
-
-  return sendSuccess(res, { message: 'FCM token removed successfully' })
+  const accounts = await unregisterDeviceTokens(tokens)
+  console.log(`[FCM] Removed ${tokens.length} token(s) from ${accounts} account(s)`)
+  return sendSuccess(res, { message: 'FCM token removed successfully', data: { removedFrom: accounts } })
 })
 
 /**

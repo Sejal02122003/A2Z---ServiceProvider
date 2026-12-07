@@ -1,13 +1,15 @@
 import { Router } from 'express'
-import { protect, optionalAuth } from '../middleware/auth.js'
+import { protect } from '../middleware/auth.js'
 import * as notificationController from '../controllers/notificationController.js'
 import * as fcmTokenController from '../controllers/fcmTokenController.js'
 
 const router = Router()
 
-// FCM Device Token management (supports Bearer auth or userId/phone in payload)
-router.post('/token', optionalAuth, notificationController.saveFcmToken)
-router.post('/remove-token', optionalAuth, notificationController.removeFcmToken)
+// Push device tokens — the ONLY two token routes in the API.
+// Save: logged-in user only (account taken from the JWT). Remove: no login needed, token-only.
+router.post('/token', protect, notificationController.saveFcmToken)
+router.post('/remove-token', notificationController.removeFcmToken)
+router.delete('/remove-token', notificationController.removeFcmToken)
 
 // In-app notifications feed & operations (Strict user session required)
 router.use(protect)

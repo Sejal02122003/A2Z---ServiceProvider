@@ -131,27 +131,38 @@ self.addEventListener('push', (event) => {
       : [],
   };
 
-  const showPromise = self.registration
-    .showNotification(title, notificationOptions)
-    .catch((err) => {
-      console.warn('[SW push] Rich showNotification failed, retrying simple:', err);
-      return self.registration.showNotification(title, {
-        body,
-        icon: '/logo.png',
-        badge: '/logo.png',
-        tag: notificationTag,
-        data: { link: targetLink, isBookingAlert },
+  const showNotification = () =>
+    self.registration
+      .showNotification(title, notificationOptions)
+      .catch((err) => {
+        console.warn('[SW push] Rich showNotification failed, retrying simple:', err);
+        return self.registration.showNotification(title, {
+          body,
+          icon: '/logo.png',
+          badge: '/logo.png',
+          tag: notificationTag,
+          data: { link: targetLink, isBookingAlert },
+        });
       });
-    });
 
-  event.waitUntil(showPromise);
+  // This listener is the ONLY place web pushes are displayed (the server sends them data-only).
+  // Foreground: an app window is visible on screen -> the page shows it in-app (socket /
+  // onMessage), so no OS banner here. Background / closed: show exactly one banner.
+  const displayPromise = self.clients
+    .matchAll({ type: 'window', includeUncontrolled: true })
+    .then((windowClients) => {
+      const appVisible = windowClients.some((c) => c.visibilityState === 'visible');
+      if (appVisible) return undefined;
+      return showNotification();
+    })
+    .catch(() => showNotification());
+
+  event.waitUntil(displayPromise);
 });
 
-// Firebase background message handler (fallback/compat logger)
-messaging.onBackgroundMessage((payload) => {
-  console.log('[firebase-messaging-sw.js] onBackgroundMessage received:', payload);
-  return Promise.resolve();
-});
+// Firebase background message handler. Display is handled by the `push` listener above;
+// this must NOT show anything or every push would appear twice.
+messaging.onBackgroundMessage(() => Promise.resolve());
 
 // Listen for messages from client tabs (e.g. stop audio request)
 self.addEventListener('message', (event) => {
