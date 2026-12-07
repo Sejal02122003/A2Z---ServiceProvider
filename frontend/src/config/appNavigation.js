@@ -19,6 +19,7 @@ import {
   Wallet,
   Bell,
   Sparkles,
+  Compass,
 } from 'lucide-react'
 import { USER_ROLES } from '../constants/userRoles.js'
 
@@ -59,6 +60,7 @@ const byRole = {
     ],
     drawerNav: [
       { id: 'home', to: '/serviceprovider', label: 'Home', icon: Home, end: true },
+      { id: 'appGuide', to: '/serviceprovider?guide=1', label: 'How to use the app', icon: Compass, end: true, neverActive: true },
       { id: 'onboarding', to: '/serviceprovider/partner-onboarding', label: 'Registration Steps (Onboarding)', icon: Sparkles },
       { id: 'wallet', to: '/serviceprovider/wallet', label: 'My Wallet & Recharge', icon: Wallet },
       { id: 'jobs', to: '/serviceprovider/jobs', label: 'Assignments', icon: HardHat },

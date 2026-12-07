@@ -86,6 +86,8 @@ import { getLabourBookingShare } from '../../../lib/bookingLabourShare.js'
 import { walletEligibilityApi } from '../../../api/walletEligibilityApi.js'
 import { ProviderNotificationBanner } from '../../../components/app/ProviderNotificationBanner.jsx'
 import { ProviderQRPaymentModal } from '../../../components/app/ProviderQRPaymentModal.jsx'
+import { ProviderAppGuide } from '../../../components/labour/ProviderAppGuide.jsx'
+import { markAppGuideSeen } from '../../../api/userProfileApi.js'
 
 function getTimeGreeting() {
   const h = new Date().getHours()
@@ -244,6 +246,7 @@ export function LabourHomeScreen({ user }) {
   const [trialData, setTrialData] = useState(null)
   const [showConfirmedModal, setShowConfirmedModal] = useState(false)
   const [showIdCardModal, setShowIdCardModal] = useState(false)
+  const [trialChecked, setTrialChecked] = useState(false)
 
   useEffect(() => {
     if (!user || user.id === 'guest' || user._id === 'guest') return
@@ -267,9 +270,42 @@ export function LabourHomeScreen({ user }) {
           }
         }
       }
-    }).catch(() => { })
+    }).catch(() => { }).finally(() => {
+      if (!cancelled) setTrialChecked(true)
+    })
     return () => { cancelled = true }
   }, [user])
+
+  // ---- First-time "How to use the app" guide ----
+  // Waits for the trial check so it never opens on top of the "Joining Confirmed" popup;
+  // once that popup is closed, the guide follows.
+  const [guideOpen, setGuideOpen] = useState(false)
+  const guideUserId = user?._id || user?.id
+  const guideSeenKey = guideUserId ? `a2z_app_guide_seen_${guideUserId}` : null
+
+  useEffect(() => {
+    if (!guideUserId || guideUserId === 'guest' || !trialChecked || showConfirmedModal) return
+    const seen = Boolean(user?.appGuideSeenAt) || Boolean(guideSeenKey && localStorage.getItem(guideSeenKey))
+    if (seen) return
+    const t = window.setTimeout(() => setGuideOpen(true), 600)
+    return () => window.clearTimeout(t)
+  }, [guideUserId, guideSeenKey, trialChecked, showConfirmedModal, user?.appGuideSeenAt])
+
+  // Replay from the menu / profile: /serviceprovider?guide=1
+  useEffect(() => {
+    const params = new URLSearchParams(location.search)
+    if (params.get('guide') !== '1') return
+    setGuideOpen(true)
+    params.delete('guide')
+    const rest = params.toString()
+    navigate({ pathname: location.pathname, search: rest ? `?${rest}` : '' }, { replace: true })
+  }, [location.search, location.pathname, navigate])
+
+  const closeGuide = useCallback(() => {
+    setGuideOpen(false)
+    if (guideSeenKey) localStorage.setItem(guideSeenKey, 'true')
+    if (!user?.appGuideSeenAt) markAppGuideSeen().catch(() => { })
+  }, [guideSeenKey, user?.appGuideSeenAt])
 
   const isConfirmedPartner = useMemo(() => {
     return user?.vendorStatus === 'CONFIRMED' || trialData?.trial?.status === 'CONFIRMED'
@@ -559,6 +595,7 @@ export function LabourHomeScreen({ user }) {
             <button
               type="button"
               onClick={openDrawer}
+              data-guide="menu"
               className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white/[0.07] text-white/90 transition hover:bg-white/15 active:scale-95"
               aria-label="Open menu"
             >
@@ -568,6 +605,7 @@ export function LabourHomeScreen({ user }) {
             <div className="flex items-center gap-2">
               <Link
                 to="/serviceprovider/wallet"
+                data-guide="wallet"
                 className="flex h-10 items-center gap-1.5 rounded-xl bg-emerald-500/15 px-3.5 text-emerald-100 ring-1 ring-inset ring-emerald-400/25 transition hover:bg-emerald-500/25 active:scale-95"
                 aria-label="Open Wallet"
               >
@@ -700,7 +738,7 @@ export function LabourHomeScreen({ user }) {
             </div>
 
             {/* Quick Online / Offline Duty Status Card */}
-            <div className="mt-4 flex items-center justify-between rounded-xl border border-white/20 bg-white/10 px-3.5 py-2.5 backdrop-blur-md">
+            <div data-guide="duty-toggle" className="mt-4 flex items-center justify-between rounded-xl border border-white/20 bg-white/10 px-3.5 py-2.5 backdrop-blur-md">
               <div className="flex items-center gap-2.5">
                 <span className="relative flex h-3 w-3">
                   {online && !isScheduleOffline ? (
@@ -764,6 +802,7 @@ export function LabourHomeScreen({ user }) {
             <button
               type="button"
               onClick={() => setWorkAreaModalOpen(true)}
+              data-guide="work-area"
               className={`mt-4 flex w-full items-center gap-2 rounded-xl border px-3 py-2.5 text-left text-sm backdrop-blur-sm transition hover:bg-white/15 ${hasWorkLocation
                 ? 'border-white/20 bg-white/10'
                 : 'border-amber-300/50 bg-amber-500/20 ring-1 ring-amber-300/40'
@@ -789,7 +828,7 @@ export function LabourHomeScreen({ user }) {
               }`}
           >
             {/* Header / Status Banner */}
-            <div className={`flex flex-wrap items-center justify-between gap-2.5 px-4 py-3 border-b ${walletEligibility.eligible ? 'border-emerald-100 bg-emerald-50/50' : 'border-amber-200 bg-amber-100/60'
+            <div data-guide="wallet-status" className={`flex flex-wrap items-center justify-between gap-2.5 px-4 py-3 border-b ${walletEligibility.eligible ? 'border-emerald-100 bg-emerald-50/50' : 'border-amber-200 bg-amber-100/60'
               }`}>
               <div className="flex items-center gap-2">
                 <span className={`flex h-8 w-8 items-center justify-center rounded-xl ${walletEligibility.eligible ? 'bg-emerald-600 text-white' : 'bg-amber-600 text-white'
@@ -1040,6 +1079,7 @@ export function LabourHomeScreen({ user }) {
           animate={{ opacity: 1, y: 0 }}
           transition={{ delay: 0.04 }}
           aria-labelledby="time-management-heading"
+          data-guide="time-management"
         >
           <GlassPanel className="border-slate-200/90 p-4">
             <button
@@ -1240,7 +1280,7 @@ export function LabourHomeScreen({ user }) {
         </motion.section>
 
         {/* 4. Quick actions */}
-        <section aria-label="Quick actions">
+        <section aria-label="Quick actions" data-guide="quick-actions">
           <AppSectionHeader title="Quick actions" className="mb-2 px-0.5" />
           <div className="-mx-1 flex snap-x snap-mandatory gap-2.5 overflow-x-auto pb-1 scrollbar-none [&::-webkit-scrollbar]:hidden">
             {QUICK_ACTIONS.map((a) => (
@@ -1642,6 +1682,13 @@ export function LabourHomeScreen({ user }) {
         user={user}
         trialData={trialData}
         onViewTrialDetails={() => navigate('/serviceprovider/trial-status')}
+      />
+
+      <ProviderAppGuide
+        open={guideOpen}
+        onClose={closeGuide}
+        userName={user?.fullName}
+        minBalance={walletEligibility?.minimumWalletBalance ?? null}
       />
 
       <ServiceProviderIdCardModal

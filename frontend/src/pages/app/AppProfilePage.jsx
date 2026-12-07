@@ -26,6 +26,7 @@ import {
   Phone,
   ShieldCheck,
   Sparkles,
+  Compass,
   Wrench,
   Trash2,
   AlertTriangle,
@@ -640,6 +641,26 @@ export function AppProfilePage() {
           <StatTile icon={ShieldCheck} label="Active" value={lastActive || '—'} />
         </div>
       </motion.section>
+
+      {isLabour ? (
+        <Link
+          to="/serviceprovider?guide=1"
+          className="flex items-center justify-between gap-3 rounded-2xl border border-emerald-200/80 bg-gradient-to-r from-emerald-50 via-white to-white p-4 shadow-sm transition hover:border-emerald-300 active:scale-[0.99]"
+        >
+          <span className="flex items-center gap-3">
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-600 text-white shadow-xs">
+              <Compass className="h-5 w-5" />
+            </span>
+            <span className="text-left">
+              <span className="block text-sm font-black text-slate-900">How to use the app</span>
+              <span className="block text-[11px] font-medium text-slate-600">
+                Go online • Accept jobs • OTP • Get paid
+              </span>
+            </span>
+          </span>
+          <ChevronRight className="h-5 w-5 shrink-0 text-emerald-600" />
+        </Link>
+      ) : null}
 
       {isLabour ? (
         <Link

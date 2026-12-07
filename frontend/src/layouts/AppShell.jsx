@@ -343,20 +343,23 @@ export function AppShell() {
                 className="flex flex-1 flex-col gap-1 overflow-y-auto px-3 py-4 scrollbar-thin [scrollbar-color:rgba(148,163,184,0.45)_transparent]"
                 aria-label="Main"
               >
-                {drawerNav.map(({ id, to, end, label, icon: Icon }) => (
+                {drawerNav.map(({ id, to, end, neverActive, label, icon: Icon }) => (
                   <NavLink
                     key={`${id}-${to}`}
                     to={to}
                     end={Boolean(end)}
                     onClick={() => setDrawerOpen(false)}
-                    className={({ isActive }) =>
-                      `group relative flex items-center gap-3 rounded-xl px-3 py-3 text-sm font-semibold transition duration-200 ${isActive
+                    className={({ isActive: navActive }) => {
+                      const isActive = navActive && !neverActive
+                      return `group relative flex items-center gap-3 rounded-xl px-3 py-3 text-sm font-semibold transition duration-200 ${isActive
                         ? 'bg-linear-to-r from-brand/10 to-white text-slate-900 shadow-[inset_0_0_0_1px_rgba(0,43,92,0.12)] before:absolute before:left-0 before:top-1/2 before:z-10 before:h-9 before:w-1 before:-translate-y-1/2 before:rounded-r-full before:bg-brand before:shadow-[2px_0_10px_-2px_rgba(0,43,92,0.45)]'
                         : 'text-slate-700 hover:bg-slate-50'
                       }`
-                    }
+                    }}
                   >
-                    {({ isActive }) => (
+                    {({ isActive: navActive }) => {
+                      const isActive = navActive && !neverActive
+                      return (
                       <>
                         <span
                           className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl shadow-sm ring-1 transition ${isActive
@@ -368,7 +371,8 @@ export function AppShell() {
                         </span>
                         <span className="min-w-0 flex-1 leading-snug">{label}</span>
                       </>
-                    )}
+                      )
+                    }}
                   </NavLink>
                 ))}
               </nav>

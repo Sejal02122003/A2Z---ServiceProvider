@@ -142,6 +142,12 @@ router.get(
   user.getPartnerOnboardingStatus,
 )
 
+router.post(
+  '/me/app-guide-seen',
+  restrictTo(USER_ROLES.LABOUR, USER_ROLES.CONTRACTOR),
+  user.markAppGuideSeen,
+)
+
 router.patch(
   '/me/trial-slot',
   restrictTo(USER_ROLES.LABOUR, USER_ROLES.CONTRACTOR),

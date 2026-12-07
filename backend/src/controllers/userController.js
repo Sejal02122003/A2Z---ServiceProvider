@@ -1642,6 +1642,18 @@ export const getPartnerWelcomeKitStats = asyncHandler(async (req, res) => {
  * GET /api/users/me/onboarding-status
  * Fetches the complete 5-step registration status for the logged in service partner
  */
+/**
+ * POST /api/v1/users/me/app-guide-seen
+ * Marks the first-time "How to use the app" guide as seen (idempotent).
+ */
+export const markAppGuideSeen = asyncHandler(async (req, res) => {
+  await User.updateOne(
+    { _id: req.user._id, $or: [{ appGuideSeenAt: null }, { appGuideSeenAt: { $exists: false } }] },
+    { $set: { appGuideSeenAt: new Date() } },
+  )
+  return sendSuccess(res, { message: 'App guide marked as seen', data: { seen: true } })
+})
+
 export const getPartnerOnboardingStatus = asyncHandler(async (req, res) => {
   const user = await User.findById(req.user._id).lean()
   if (!user) {

@@ -404,6 +404,9 @@ const userSchema = new mongoose.Schema(
     // Set once the provider has seen the "Joining Confirmed / Collect Welcome Kit" popup,
     // so it is never shown again on any device or after re-login.
     joiningModalSeenAt: { type: Date, default: null },
+    // Set once the provider has finished or skipped the first-time "How to use the app" guide,
+    // so it auto-opens only once on any device. They can still replay it from the menu.
+    appGuideSeenAt: { type: Date, default: null },
     identityStatus: {
       type: String,
       enum: Object.values(IDENTITY_STATUS),
