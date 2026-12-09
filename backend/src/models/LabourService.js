@@ -73,7 +73,7 @@ const labourServiceSchema = new mongoose.Schema(
     maxHours: {
       type: Number,
       default: 24,
-      min: 1,
+      min: 0,
     },
     discountType: {
       type: String,

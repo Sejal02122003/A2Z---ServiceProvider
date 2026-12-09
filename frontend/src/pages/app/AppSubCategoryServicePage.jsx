@@ -215,8 +215,8 @@ export function AppSubCategoryServicePage() {
         bookingType,
         matchMode: 'smart',
         selectedWorkers: [],
-        minHours: bookingService.minHours || 1,
-        maxHours: bookingService.maxHours || 24,
+        minHours: Number(bookingService.minHours) > 0 ? Number(bookingService.minHours) : 0,
+        maxHours: Number(bookingService.maxHours) > 0 ? Number(bookingService.maxHours) : 0,
       })
       setBookingTypeOpen(false)
       setBookingService(null)

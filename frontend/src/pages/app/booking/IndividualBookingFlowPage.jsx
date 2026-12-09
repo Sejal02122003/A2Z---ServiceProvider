@@ -2743,14 +2743,16 @@ export function IndividualBookingFlowPage() {
                     {draft.bookingType === 'instant' ? 'Earliest Available' : draft.timeSlot}
                   </span>
                 </div>
-                <div className="flex justify-between">
-                  <span className="lc-booking-flow-muted">Duration</span>
-                  <span className="font-bold text-black">
-                    {draft.bookingType === 'instant'
-                      ? formatDuration(parseFloat(draft.hours) || parseFloat(draft.minHours) || 1)
-                      : durationKindLabel(draft.durationKind)}
-                  </span>
-                </div>
+                {(draft.bookingType !== 'instant' || parseFloat(draft.hours) > 0 || parseFloat(draft.minHours) > 0) && (
+                  <div className="flex justify-between">
+                    <span className="lc-booking-flow-muted">Duration</span>
+                    <span className="font-bold text-black">
+                      {draft.bookingType === 'instant'
+                        ? formatDuration(parseFloat(draft.hours) || parseFloat(draft.minHours))
+                        : durationKindLabel(draft.durationKind)}
+                    </span>
+                  </div>
+                )}
 
                 <p className="flex items-start gap-2 font-medium text-black">
                   <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-brand" aria-hidden />
