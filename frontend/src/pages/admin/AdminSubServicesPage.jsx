@@ -53,7 +53,7 @@ function AddSubServiceModal({
   const [description, setDescription] = useState('')
   const [price, setPrice] = useState(0)
   const [originalPrice, setOriginalPrice] = useState(0)
-  const [estimatedDurationMins, setEstimatedDurationMins] = useState(30)
+  const [estimatedDurationMins, setEstimatedDurationMins] = useState('')
   const [iconUrl, setIconUrl] = useState('')
   const [isActive, setIsActive] = useState(true)
   const [uploadBusy, setUploadBusy] = useState(false)
@@ -95,7 +95,7 @@ function AddSubServiceModal({
       setDescription('')
       setPrice(0)
       setOriginalPrice(0)
-      setEstimatedDurationMins(30)
+      setEstimatedDurationMins('')
       setIconUrl('')
       setIsActive(true)
       setError('')
@@ -242,7 +242,7 @@ function AddSubServiceModal({
         description: description.trim(),
         price: Number(price) || 0,
         originalPrice: Number(originalPrice) || Number(price) || 0,
-        estimatedDurationMins: Number(estimatedDurationMins) || 30,
+        estimatedDurationMins: estimatedDurationMins !== '' && estimatedDurationMins != null ? Number(estimatedDurationMins) : null,
         iconUrl: iconUrl.trim(),
         isActive: Boolean(isActive),
       }
@@ -453,7 +453,7 @@ function AddSubServiceModal({
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="mb-1 block text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                Duration (Minutes)
+                Duration (Minutes) — optional
               </label>
               <div className="relative">
                 <Clock className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
@@ -461,6 +461,7 @@ function AddSubServiceModal({
                   type="number"
                   min="5"
                   step="5"
+                  placeholder="Not set"
                   value={estimatedDurationMins}
                   onChange={(e) => setEstimatedDurationMins(e.target.value)}
                   className="w-full rounded-xl border border-slate-200 pl-9 pr-3.5 py-2 text-sm outline-none focus:ring-2 focus:ring-brand/35 transition"
@@ -559,7 +560,7 @@ function EditSubServiceModal({
   const [description, setDescription] = useState('')
   const [price, setPrice] = useState(0)
   const [originalPrice, setOriginalPrice] = useState(0)
-  const [estimatedDurationMins, setEstimatedDurationMins] = useState(30)
+  const [estimatedDurationMins, setEstimatedDurationMins] = useState('')
   const [iconUrl, setIconUrl] = useState('')
   const [isActive, setIsActive] = useState(true)
   const [uploadBusy, setUploadBusy] = useState(false)
@@ -576,7 +577,7 @@ function EditSubServiceModal({
       setDescription(subService.description || '')
       setPrice(subService.price || 0)
       setOriginalPrice(subService.originalPrice || subService.price || 0)
-      setEstimatedDurationMins(subService.estimatedDurationMins || 30)
+      setEstimatedDurationMins(subService.estimatedDurationMins ?? '')
       setIconUrl(subService.iconUrl || '')
       setIsActive(subService.isActive !== false)
       setError('')
@@ -716,7 +717,7 @@ function EditSubServiceModal({
         description: description.trim(),
         price: Number(price) || 0,
         originalPrice: Number(originalPrice) || Number(price) || 0,
-        estimatedDurationMins: Number(estimatedDurationMins) || 30,
+        estimatedDurationMins: estimatedDurationMins !== '' && estimatedDurationMins != null ? Number(estimatedDurationMins) : null,
         iconUrl: iconUrl.trim(),
         isActive: Boolean(isActive),
       }
@@ -935,7 +936,7 @@ function EditSubServiceModal({
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="mb-1 block text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                Duration (Minutes)
+                Duration (Minutes) — optional
               </label>
               <div className="relative">
                 <Clock className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
@@ -943,6 +944,7 @@ function EditSubServiceModal({
                   type="number"
                   min="5"
                   step="5"
+                  placeholder="Not set"
                   value={estimatedDurationMins}
                   onChange={(e) => setEstimatedDurationMins(e.target.value)}
                   className="w-full rounded-xl border border-slate-200 pl-9 pr-3.5 py-2 text-sm outline-none focus:ring-2 focus:ring-brand/35 transition"
@@ -1103,9 +1105,13 @@ function ViewSubServiceModal({ subService, onClose }) {
             </div>
             <div>
               <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Duration</span>
-              <p className="text-sm font-bold text-slate-800 mt-0.5 flex items-center gap-1">
-                <Clock className="h-3.5 w-3.5 text-slate-500" /> {subService.estimatedDurationMins || 30} mins
-              </p>
+              {Number(subService.estimatedDurationMins) > 0 ? (
+                <p className="text-sm font-bold text-slate-800 mt-0.5 flex items-center gap-1">
+                  <Clock className="h-3.5 w-3.5 text-slate-500" /> {subService.estimatedDurationMins} mins
+                </p>
+              ) : (
+                <p className="text-sm font-medium text-slate-400 mt-0.5 italic">Not set</p>
+              )}
             </div>
           </div>
 
@@ -1863,10 +1869,14 @@ export function AdminSubServicesPage() {
 
                       {/* Duration */}
                       <td className="px-3 py-3.5 whitespace-nowrap">
-                        <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-600">
-                          <Clock className="h-3 w-3 text-slate-400" />
-                          {ss.estimatedDurationMins || 30} mins
-                        </span>
+                        {Number(ss.estimatedDurationMins) > 0 ? (
+                          <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-600">
+                            <Clock className="h-3 w-3 text-slate-400" />
+                            {ss.estimatedDurationMins} mins
+                          </span>
+                        ) : (
+                          <span className="text-[11px] font-medium text-slate-400 italic">Not set</span>
+                        )}
                       </td>
 
                       {/* Status Toggle */}

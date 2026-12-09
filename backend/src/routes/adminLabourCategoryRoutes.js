@@ -1,4 +1,4 @@
-import { Router } from 'express'
+﻿import { Router } from 'express'
 import { body, param } from 'express-validator'
 import { protect, restrictTo } from '../middleware/auth.js'
 import { validateRequest } from '../middleware/validateRequest.js'
@@ -135,7 +135,7 @@ router.post(
     body('zones.*.zone').optional().isMongoId(),
     body('zones.*.price').optional().isNumeric(),
     body('isActive').optional().isBoolean(),
-    body('estimatedDurationMins').optional().isInt({ min: 1 }),
+    body('estimatedDurationMins').optional({ nullable: true, checkFalsy: true }).isInt({ min: 1 }),
     body('iconUrl').optional().isString(),
   ],
   validateRequest,
@@ -167,7 +167,7 @@ router.patch(
     body('zones.*.zone').optional().isMongoId(),
     body('zones.*.price').optional().isNumeric(),
     body('isActive').optional().isBoolean(),
-    body('estimatedDurationMins').optional().isInt({ min: 1 }),
+    body('estimatedDurationMins').optional({ nullable: true, checkFalsy: true }).isInt({ min: 1 }),
     body('iconUrl').optional().isString(),
   ],
   validateRequest,

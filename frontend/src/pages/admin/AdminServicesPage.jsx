@@ -146,7 +146,7 @@ function AddServiceModal({ open, subcategories, activeZones = [], onClose, onSav
               description: String(ss.description || '').trim(),
               price: p,
               originalPrice: op,
-              estimatedDurationMins: Number(ss.estimatedDurationMins || 30),
+              estimatedDurationMins: Number(ss.estimatedDurationMins) > 0 ? Number(ss.estimatedDurationMins) : null,
               sortOrder: Number(ss.sortOrder) || idx,
               isActive: ss.isActive !== false,
             }
@@ -542,7 +542,7 @@ function AddServiceModal({ open, subcategories, activeZones = [], onClose, onSav
                 </div>
                 <button
                   type="button"
-                  onClick={() => setSubServices([...subServices, { name: '', price: Number(hourlyPrice || basePrice || pricePerUnit || 0), estimatedDurationMins: 30, description: '', isActive: true }])}
+                  onClick={() => setSubServices([...subServices, { name: '', price: Number(hourlyPrice || basePrice || pricePerUnit || 0), estimatedDurationMins: '', description: '', isActive: true }])}
                   className="inline-flex items-center gap-1 rounded-xl bg-indigo-600 px-3 py-1.5 text-xs font-bold text-white shadow-sm hover:bg-indigo-700 transition"
                 >
                   <Plus className="h-3.5 w-3.5" />
@@ -637,15 +637,15 @@ function AddServiceModal({ open, subcategories, activeZones = [], onClose, onSav
 
                       <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                         <div>
-                          <label className="block text-[10px] font-bold uppercase text-slate-400 mb-0.5">Duration (mins)</label>
+                          <label className="block text-[10px] font-bold uppercase text-slate-400 mb-0.5">Duration (mins) — optional</label>
                           <input
                             type="number"
                             min="5"
-                            placeholder="30"
-                            value={subItem.estimatedDurationMins || 30}
+                            placeholder="Not set"
+                            value={subItem.estimatedDurationMins ?? ''}
                             onChange={(e) => {
                               const next = [...subServices];
-                              next[idx].estimatedDurationMins = Number(e.target.value);
+                              next[idx].estimatedDurationMins = e.target.value === '' ? '' : Number(e.target.value);
                               setSubServices(next);
                             }}
                             className="w-full rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs outline-none focus:ring-2 focus:ring-indigo-500/30"
@@ -828,7 +828,7 @@ function EditServiceModal({ open, service, subcategories, activeZones = [], onCl
               description: String(ss.description || '').trim(),
               price: p,
               originalPrice: op,
-              estimatedDurationMins: Number(ss.estimatedDurationMins || 30),
+              estimatedDurationMins: Number(ss.estimatedDurationMins) > 0 ? Number(ss.estimatedDurationMins) : null,
               sortOrder: Number(ss.sortOrder) || idx,
               isActive: ss.isActive !== false,
             }
@@ -1224,7 +1224,7 @@ function EditServiceModal({ open, service, subcategories, activeZones = [], onCl
                 </div>
                 <button
                   type="button"
-                  onClick={() => setSubServices([...subServices, { name: '', price: Number(hourlyPrice || basePrice || pricePerUnit || 0), estimatedDurationMins: 30, description: '', isActive: true }])}
+                  onClick={() => setSubServices([...subServices, { name: '', price: Number(hourlyPrice || basePrice || pricePerUnit || 0), estimatedDurationMins: '', description: '', isActive: true }])}
                   className="inline-flex items-center gap-1 rounded-xl bg-indigo-600 px-3 py-1.5 text-xs font-bold text-white shadow-sm hover:bg-indigo-700 transition"
                 >
                   <Plus className="h-3.5 w-3.5" />
@@ -1319,15 +1319,15 @@ function EditServiceModal({ open, service, subcategories, activeZones = [], onCl
 
                       <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                         <div>
-                          <label className="block text-[10px] font-bold uppercase text-slate-400 mb-0.5">Duration (mins)</label>
+                          <label className="block text-[10px] font-bold uppercase text-slate-400 mb-0.5">Duration (mins) — optional</label>
                           <input
                             type="number"
                             min="5"
-                            placeholder="30"
-                            value={subItem.estimatedDurationMins || 30}
+                            placeholder="Not set"
+                            value={subItem.estimatedDurationMins ?? ''}
                             onChange={(e) => {
                               const next = [...subServices];
-                              next[idx].estimatedDurationMins = Number(e.target.value);
+                              next[idx].estimatedDurationMins = e.target.value === '' ? '' : Number(e.target.value);
                               setSubServices(next);
                             }}
                             className="w-full rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs outline-none focus:ring-2 focus:ring-indigo-500/30"
@@ -1511,7 +1511,9 @@ function ViewServiceModal({ open, service, onClose }) {
                               <p className="text-xs font-bold text-slate-800 truncate">{ss.name}</p>
                             </div>
                             {ss.description && <p className="text-[10px] text-slate-500 truncate mt-0.5">{ss.description}</p>}
-                            <span className="inline-block text-[10px] text-slate-400 font-medium mt-0.5">⏱️ {ss.estimatedDurationMins || 30} mins</span>
+                            {Number(ss.estimatedDurationMins) > 0 && (
+                              <span className="inline-block text-[10px] text-slate-400 font-medium mt-0.5">⏱️ {ss.estimatedDurationMins} mins</span>
+                            )}
                           </div>
                           <div className="text-right shrink-0">
                             <span className="text-xs font-bold text-blue-600 font-mono">₹{ss.price}</span>

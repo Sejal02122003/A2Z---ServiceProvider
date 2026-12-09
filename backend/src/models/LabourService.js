@@ -24,7 +24,7 @@ const labourServiceSchema = new mongoose.Schema(
     },
     estimatedDurationMins: {
       type: Number,
-      default: 60,
+      default: null,
     },
     isActive: {
       type: Boolean,
@@ -136,7 +136,7 @@ const labourServiceSchema = new mongoose.Schema(
         },
         estimatedDurationMins: {
           type: Number,
-          default: 30,
+          default: null,
         },
         iconUrl: {
           type: String,

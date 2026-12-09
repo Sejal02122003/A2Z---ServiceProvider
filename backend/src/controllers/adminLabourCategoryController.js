@@ -325,7 +325,7 @@ export const createService = asyncHandler(async (req, res) => {
     name,
     description = '',
     basePrice = 0,
-    estimatedDurationMins = 60,
+    estimatedDurationMins = null,
     iconUrl,
     hourlyPrice = 0,
     minHours = 1,
@@ -374,7 +374,7 @@ export const createService = asyncHandler(async (req, res) => {
           description: String(ss.description || '').trim(),
           price: Number(ss.price || 0),
           originalPrice: Number(ss.originalPrice || ss.price || 0),
-          estimatedDurationMins: Number(ss.estimatedDurationMins || 30),
+          estimatedDurationMins: ss.estimatedDurationMins != null && ss.estimatedDurationMins !== '' ? Number(ss.estimatedDurationMins) : null,
           iconUrl: String(ss.iconUrl || '').trim(),
           isActive: ss.isActive !== false,
           sortOrder: Number(ss.sortOrder || 0),
@@ -399,7 +399,7 @@ export const createService = asyncHandler(async (req, res) => {
     name: name.trim(),
     description,
     basePrice: Number(basePrice || effectiveVal),
-    estimatedDurationMins: Number(estimatedDurationMins),
+    estimatedDurationMins: estimatedDurationMins != null && estimatedDurationMins !== '' ? Number(estimatedDurationMins) : null,
     iconUrl: image,
     chargeType: ['PER_HOUR', 'UNIT_WISE', 'NONE'].includes(chargeType) ? chargeType : 'PER_HOUR',
     unitName: String(unitName || '').trim(),
@@ -479,7 +479,7 @@ export const patchService = asyncHandler(async (req, res) => {
   if (targetSubcategory) s.subcategoryId = targetSubcategory._id
   if (name != null) s.name = targetName
   if (description != null) s.description = String(description)
-  if (estimatedDurationMins != null) s.estimatedDurationMins = Number(estimatedDurationMins)
+  if (estimatedDurationMins !== undefined) s.estimatedDurationMins = estimatedDurationMins != null && estimatedDurationMins !== '' ? Number(estimatedDurationMins) : null
   if (sortOrder != null) s.sortOrder = Number(sortOrder) || 0
   if (isActive != null) s.isActive = Boolean(isActive)
   if (chargeType != null && ['PER_HOUR', 'UNIT_WISE', 'NONE'].includes(chargeType)) s.chargeType = chargeType
@@ -507,7 +507,7 @@ export const patchService = asyncHandler(async (req, res) => {
             description: String(ss.description || '').trim(),
             price: Number(ss.price || 0),
             originalPrice: Number(ss.originalPrice || ss.price || 0),
-            estimatedDurationMins: Number(ss.estimatedDurationMins || 30),
+            estimatedDurationMins: ss.estimatedDurationMins != null && ss.estimatedDurationMins !== '' ? Number(ss.estimatedDurationMins) : null,
             iconUrl: String(ss.iconUrl || '').trim(),
             isActive: ss.isActive !== false,
             sortOrder: Number(ss.sortOrder || 0),

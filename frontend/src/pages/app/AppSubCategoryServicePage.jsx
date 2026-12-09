@@ -666,10 +666,12 @@ export function AppSubCategoryServicePage() {
                                               {subItem.description}
                                             </p>
                                           )}
-                                          <div className="flex items-center gap-1.5 text-[11px] font-medium text-slate-400 mt-1.5">
-                                            <Clock className="h-3 w-3 text-slate-400 shrink-0" />
-                                            <span>{subItem.estimatedDurationMins || 30} mins</span>
-                                          </div>
+                                          {Number(subItem.estimatedDurationMins) > 0 && (
+                                            <div className="flex items-center gap-1.5 text-[11px] font-medium text-slate-400 mt-1.5">
+                                              <Clock className="h-3 w-3 text-slate-400 shrink-0" />
+                                              <span>{subItem.estimatedDurationMins} mins</span>
+                                            </div>
+                                          )}
                                         </div>
                                       </div>
 
