@@ -7,7 +7,7 @@ import { readBookingDraft, writeBookingDraft } from '../../lib/individualBooking
 import { buildBookingFlowPath } from '../../lib/bookingFlowNavigation.js'
 import { fetchLabourCategoriesGrouped } from '../../api/labourCategoriesApi.js'
 import { readAppUserLocation } from '../../lib/appUserLocationStorage.js'
-import { getServiceOfferDetails } from '../../lib/serviceOfferUtils.js'
+import { getServiceOfferDetails, getServiceChargePrice } from '../../lib/serviceOfferUtils.js'
 import { ServiceOfferBadge } from '../../components/app/services/ServiceOfferBadge.jsx'
 import { useBookingCart } from '../../context/BookingCartContext.jsx'
 import { walletsApi } from '../../api/walletsApi.js'
@@ -33,6 +33,26 @@ function getServiceDisplayDuration(service) {
   return null
 }
 
+function formatHourToken(hours) {
+  const h = Number(hours) || 0
+  if (h === 0.5) return '30 min'
+  return `${h} ${h === 1 ? 'hr' : 'hrs'}`
+}
+
+function getServiceHoursRangeLabel(service) {
+  if (!service || (service.chargeType || 'PER_HOUR') !== 'PER_HOUR') return null
+  const minH = Number(service.minHours) || 0
+  const maxH = Number(service.maxHours) || 0
+  if (minH > 0 && maxH > 0) {
+    return minH === maxH
+      ? `${formatHourToken(minH)}`
+      : `Min ${formatHourToken(minH)} – Max ${formatHourToken(maxH)}`
+  }
+  if (minH > 0) return `Min ${formatHourToken(minH)}`
+  if (maxH > 0) return `Max ${formatHourToken(maxH)}`
+  return null
+}
+
 export function AppSubCategoryServicePage() {
   const { id } = useParams()
   const location = useLocation()
@@ -41,7 +61,7 @@ export function AppSubCategoryServicePage() {
   const [expandedServiceId, setExpandedServiceId] = useState(null)
   const [bookingTypeOpen, setBookingTypeOpen] = useState(false)
   const [bookingService, setBookingService] = useState(null)
-  
+
   const { user, isAuthenticated } = useAuth()
   const [walletSettings, setWalletSettings] = useState({
     enabled: true,
@@ -61,7 +81,7 @@ export function AppSubCategoryServicePage() {
           setWalletSettings((prev) => ({ ...prev, ...res.data }))
         }
       })
-      .catch(() => {})
+      .catch(() => { })
 
     if (isAuthenticated) {
       walletsApi
@@ -75,7 +95,7 @@ export function AppSubCategoryServicePage() {
             }
           }
         })
-        .catch(() => {})
+        .catch(() => { })
     }
     return () => {
       isMounted = false
@@ -181,7 +201,7 @@ export function AppSubCategoryServicePage() {
       const prev = readBookingDraft() || {}
       const subSvc = bookingService.selectedSubService
       const sName = subSvc ? `${bookingService.name} (${subSvc.name})` : (bookingService.name || '')
-      
+
       let effectiveSubPrice = 0
       if (subSvc) {
         const sPrice = Number(subSvc.price) || 0
@@ -196,8 +216,12 @@ export function AppSubCategoryServicePage() {
           effectiveSubPrice = sPrice
         }
       } else {
-        effectiveSubPrice = Number(bookingService.hourlyPrice || bookingService.basePrice || 0)
+        effectiveSubPrice = getServiceChargePrice(bookingService)
       }
+
+      const ct = bookingService.chargeType || 'PER_HOUR'
+      const srvMinHours = ct === 'PER_HOUR' && Number(bookingService.minHours) > 0 ? Number(bookingService.minHours) : 0
+      const srvMaxHours = ct === 'PER_HOUR' && Number(bookingService.maxHours) > 0 ? Number(bookingService.maxHours) : 0
 
       writeBookingDraft({
         ...prev,
@@ -208,6 +232,8 @@ export function AppSubCategoryServicePage() {
         categoryName: cat.name || '',
         serviceId: String(bookingService._id),
         serviceName: sName,
+        chargeType: ct,
+        unitName: bookingService.unitName || '',
         servicePrice: effectiveSubPrice,
         subServiceId: subSvc ? String(subSvc._id) : undefined,
         subServiceName: subSvc ? subSvc.name : undefined,
@@ -215,8 +241,9 @@ export function AppSubCategoryServicePage() {
         bookingType,
         matchMode: 'smart',
         selectedWorkers: [],
-        minHours: Number(bookingService.minHours) > 0 ? Number(bookingService.minHours) : 0,
-        maxHours: Number(bookingService.maxHours) > 0 ? Number(bookingService.maxHours) : 0,
+        minHours: srvMinHours,
+        maxHours: srvMaxHours,
+        hours: ct === 'PER_HOUR' ? (srvMinHours > 0 ? srvMinHours : 1) : 1,
       })
       setBookingTypeOpen(false)
       setBookingService(null)
@@ -262,7 +289,7 @@ export function AppSubCategoryServicePage() {
       <div className="sticky top-0 z-30 px-4 pt-[max(0.75rem,env(safe-area-inset-top,0.75rem))] pb-2 bg-slate-50/90 backdrop-blur-md">
         <div className="rounded-3xl border border-slate-200 bg-white px-4 py-3 shadow-sm">
           <div className="flex items-center gap-3.5">
-            <button 
+            <button
               onClick={() => navigate(-1)}
               className="flex h-[42px] w-[42px] shrink-0 items-center justify-center rounded-[14px] border border-slate-200 text-slate-700 shadow-sm transition-colors hover:bg-slate-50"
             >
@@ -337,13 +364,13 @@ export function AppSubCategoryServicePage() {
                 const walletCashbackAmount = Math.round((serviceRawPrice * serviceCreditPct) / 100);
                 const hasWalletOffer = Boolean(walletSettings?.enabled !== false && walletSavingsAmount > 0);
                 const serviceDuration = getServiceDisplayDuration(service);
+                const serviceHoursRange = getServiceHoursRangeLabel(service);
 
                 return (
                   <div
                     key={service._id}
-                    className={`bg-white rounded-2xl shadow-sm border transition ${
-                      offer.hasOffer ? 'border-amber-200/80 ring-1 ring-amber-100' : 'border-slate-100'
-                    } overflow-hidden`}
+                    className={`bg-white rounded-2xl shadow-sm border transition ${offer.hasOffer ? 'border-amber-200/80 ring-1 ring-amber-100' : 'border-slate-100'
+                      } overflow-hidden`}
                   >
                     <button
                       type="button"
@@ -398,9 +425,15 @@ export function AppSubCategoryServicePage() {
                               <span>{serviceDuration}</span>
                             </span>
                           )}
+                          {!isExpanded && serviceHoursRange && (
+                            <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-teal-700 bg-teal-50 px-2 py-0.5 rounded-full border border-teal-200/70">
+                              <Clock className="h-3 w-3 text-teal-600 shrink-0" />
+                              <span>{serviceHoursRange}</span>
+                            </span>
+                          )}
                           {hasWalletOffer && !isExpanded && (
                             <p className="text-[11px] font-bold text-emerald-600 flex items-center gap-1">
-                              {(offer.hasOffer || serviceDuration) && <span className="text-slate-300">•</span>}
+                              {(offer.hasOffer || serviceDuration || serviceHoursRange) && <span className="text-slate-300">•</span>}
                               <span>Save up to ₹{walletSavingsAmount} with Wallet</span>
                             </p>
                           )}
@@ -524,6 +557,15 @@ export function AppSubCategoryServicePage() {
                               <p className="text-xs font-bold text-slate-700 mt-1 flex items-center gap-1.5">
                                 <Clock className="h-3.5 w-3.5 text-slate-500 shrink-0" />
                                 <span>{serviceDuration}</span>
+                              </p>
+                            </div>
+                          )}
+                          {serviceHoursRange && (
+                            <div>
+                              <p className="text-[10px] font-bold uppercase text-slate-400">Min / Max Hours</p>
+                              <p className="text-xs font-bold text-teal-700 mt-1 flex items-center gap-1.5">
+                                <Clock className="h-3.5 w-3.5 text-teal-600 shrink-0" />
+                                <span>{serviceHoursRange}</span>
                               </p>
                             </div>
                           )}

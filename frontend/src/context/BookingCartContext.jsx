@@ -1,4 +1,5 @@
 import React, { createContext, useContext, useState, useEffect, useCallback, useMemo } from 'react'
+import { getServiceChargePrice } from '../lib/serviceOfferUtils.js'
 
 const CART_STORAGE_KEY = 'a2z_multi_service_cart_v1'
 
@@ -69,7 +70,7 @@ export function BookingCartProvider({ children }) {
       } else {
         const basePrice = subService?.price !== undefined
           ? Number(subService.price)
-          : Number(service.hourlyPrice || service.basePrice || service.pricePerUnit || 0)
+          : getServiceChargePrice(service)
 
         origPrice = basePrice
         unitPrice = basePrice
@@ -110,8 +111,12 @@ export function BookingCartProvider({ children }) {
           originalPrice: origPrice,
           savings: Math.max(0, origPrice - unitPrice),
           offerBadge: service.offerBadge || '',
+          chargeType: service.chargeType || 'PER_HOUR',
+          unitName: service.unitName || '',
           quantity: options.quantity || 1,
-          hours: options.hours || 1,
+          hours: (service.chargeType || 'PER_HOUR') === 'PER_HOUR'
+            ? (options.hours || (Number(service.minHours) > 0 ? Number(service.minHours) : 1))
+            : 1,
           estimatedDurationMins: Number(subService?.estimatedDurationMins) > 0
             ? Number(subService.estimatedDurationMins)
             : Number(service.estimatedDurationMins) > 0

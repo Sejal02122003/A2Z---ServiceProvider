@@ -1,3 +1,4 @@
+import { randomInt } from 'node:crypto'
 import bcrypt from 'bcryptjs'
 import mongoose from 'mongoose'
 import { OtpChallenge } from '../models/OtpChallenge.js'
@@ -8,7 +9,7 @@ const OTP_TTL_MS = 10 * 60 * 1000
 const MAX_ATTEMPTS = 5
 
 function generateSixDigitCode() {
-  return String(Math.floor(100000 + Math.random() * 900000))
+  return String(randomInt(100000, 1000000))
 }
 
 /** Demo / client review: OTP = last 6 digits of the normalized 10-digit mobile. */

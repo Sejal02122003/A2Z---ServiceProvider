@@ -34,6 +34,45 @@ import { bookingsApi } from '../../../api/bookingsApi.js'
 import { paymentsApi } from '../../../api/paymentsApi.js'
 import { getPublicSettings } from '../../../api/adminSettingsApi.js'
 import { calculateCompletedBookingBill } from '../../../lib/completedBillingHelper.js'
+import { getServiceChargePrice } from '../../../lib/serviceOfferUtils.js'
+
+function buildHourSelectOptions(minHours, maxHours) {
+  const rawMin = Number(minHours) || 0
+  const rawMax = Number(maxHours) || 0
+  const minH = rawMin > 0 ? rawMin : 0.5
+  const maxH = rawMax > 0 ? Math.max(minH, rawMax) : Math.max(24, minH)
+  const values = new Set()
+  if (minH <= 0.5 && maxH >= 0.5) values.add(0.5)
+  const hasNonHalfFraction = (rawMin > 0.5 && !Number.isInteger(rawMin)) || (rawMax > 0 && !Number.isInteger(rawMax))
+  const step = hasNonHalfFraction ? 0.5 : 1
+  const start = minH <= 0.5 ? 1 : minH
+  for (let h = start; h <= maxH + 1e-9; h = Math.round((h + step) * 10) / 10) {
+    values.add(h)
+  }
+  values.add(maxH)
+  return Array.from(values)
+    .sort((a, b) => a - b)
+    .map((h) => ({ value: h, label: formatDuration(h) }))
+}
+
+function resolveDraftBookingHours(draft) {
+  if (!draft || (draft.chargeType || 'PER_HOUR') !== 'PER_HOUR') return 1
+  const minH = Number(draft.minHours) || 0
+  const maxH = Number(draft.maxHours) || 0
+  const days = durationKindToDays(draft.durationKind, draft.durationDays)
+  const kind = draft.durationKind || 'few_hours'
+  let raw = 1
+  if (draft.bookingType === 'instant' || kind === 'few_hours' || days <= 0) {
+    raw = parseFloat(draft.hours) || (minH > 0 ? minH : 1)
+  } else if (days > 0) {
+    raw = days * 8
+  } else {
+    raw = kind === 'half_day' ? 4 : 8
+  }
+  if (minH > 0 && raw < minH) raw = minH
+  if (maxH > 0 && raw > maxH) raw = maxH
+  return raw
+}
 
 function loadRazorpay() {
   return new Promise((resolve) => {
@@ -641,7 +680,7 @@ export function IndividualBookingFlowPage() {
     if (!cid) return
 
     const current = readBookingDraft()
-    if (current?.categoryName && (!gid || current?.groupName) && current?.minHours !== undefined) return
+    if (current?.categoryName && (!gid || current?.groupName) && current?.minHours !== undefined && current?.chargeType !== undefined) return
 
     let cancelled = false
     const loc = readAppUserLocation()
@@ -654,15 +693,23 @@ export function IndividualBookingFlowPage() {
           const cat = (g.categories || []).find((c) => String(c._id) === String(cid))
           if (cat) {
             const srv = current?.serviceId ? (cat.services || []).find(s => String(s._id) === current.serviceId) : (cat.services || [])[0]
+            const srvCt = srv?.chargeType || 'PER_HOUR'
+            const srvMinH = srvCt === 'PER_HOUR' && Number(srv?.minHours) > 0 ? Number(srv.minHours) : 0
+            const srvMaxH = srvCt === 'PER_HOUR' && Number(srv?.maxHours) > 0 ? Number(srv.maxHours) : 0
             syncDraft({
               categoryId: String(cat._id),
               serviceId: srv ? String(srv._id) : String(cat._id),
               categoryName: cat.name || '',
               serviceName: srv ? srv.name : '',
+              chargeType: srvCt,
+              unitName: srv?.unitName || '',
               groupId: String(g._id),
               groupName: g.name || '',
-              minHours: srv?.minHours ?? 1,
-              maxHours: srv?.maxHours ?? 24,
+              minHours: srvMinH,
+              maxHours: srvMaxH,
+              ...(srvCt === 'PER_HOUR'
+                ? (srvMinH > 0 && !(Number(current?.hours) >= srvMinH) ? { hours: srvMinH } : {})
+                : { hours: 1 }),
             })
             return
           }
@@ -687,11 +734,19 @@ export function IndividualBookingFlowPage() {
         for (const g of groups) {
           for (const c of (g.categories || [])) {
             for (const s of (c.services || [])) {
+              const sPrice = getServiceChargePrice(s)
+              const sCt = s.chargeType || 'PER_HOUR'
+              const rateSuffix = sCt === 'UNIT_WISE'
+                ? `/${s.unitName || 'unit'}`
+                : sCt === 'NONE'
+                  ? ' (Fixed)'
+                  : (s.minHours === 0.5 ? '/30min' : '/hr')
+              const displayAmt = sCt === 'PER_HOUR' && s.minHours === 0.5 ? Math.round(sPrice / 2) : sPrice
               allServices.push({ 
                 ...s, 
                 categoryName: c.name, 
                 groupName: g.name,
-                label: `${s.name} - ₹${s.minHours === 0.5 ? Math.round((s.hourlyPrice || s.basePrice || 0) / 2) + '/30min' : (s.hourlyPrice || s.basePrice || 0) + '/hr'}`,
+                label: `${s.name} - ₹${displayAmt}${rateSuffix}`,
                 value: String(s._id)
               })
             }
@@ -818,9 +873,7 @@ export function IndividualBookingFlowPage() {
 
     let cancelled = false
     setIsCalculating(true)
-    const days = durationKindToDays(draft.durationKind, draft.durationDays)
-    const kind = draft.durationKind || 'few_hours'
-    const hours = draft.bookingType === 'instant' ? (draft.hours || draft.minHours || 1) : (days > 0 ? days * 8 : (kind === 'few_hours' ? (draft.hours || draft.minHours || 1) : (kind === 'half_day' ? 4 : 8)))
+    const hours = resolveDraftBookingHours(draft)
     bookingsApi.calculateBill({
       serviceId: draft.serviceId || draft.categoryId,
       subServiceId: draft.subServiceId || undefined,
@@ -843,7 +896,7 @@ export function IndividualBookingFlowPage() {
       if (!cancelled) setIsCalculating(false)
     })
     return () => { cancelled = true }
-  }, [step, calculatedBill, draft.categoryId, draft.serviceId, draft.subServiceId, draft.packageId, draft.bookingType, draft.durationKind, draft.durationDays, draft.hours, draft.quantity, draft.address, goStep, syncDraft])
+  }, [step, calculatedBill, draft.categoryId, draft.serviceId, draft.subServiceId, draft.packageId, draft.bookingType, draft.durationKind, draft.durationDays, draft.chargeType, draft.minHours, draft.maxHours, draft.hours, draft.quantity, draft.address, goStep, syncDraft])
 
   useEffect(() => {
     if (mapInstance.current && markerInstance.current && draft.lat && draft.lng) {
@@ -1065,9 +1118,7 @@ export function IndividualBookingFlowPage() {
     if (!validateDetails()) return
     setIsCalculating(true)
     try {
-      const days = durationKindToDays(draft.durationKind, draft.durationDays)
-      const kind = draft.durationKind || 'few_hours'
-      const hours = draft.bookingType === 'instant' ? (draft.hours || draft.minHours || 1) : (days > 0 ? days * 8 : (kind === 'few_hours' ? (draft.hours || draft.minHours || 1) : (kind === 'half_day' ? 4 : 8)))
+      const hours = resolveDraftBookingHours(draft)
       const res = await bookingsApi.calculateBill({
         serviceId: draft.serviceId || draft.categoryId, // Fallback
         subServiceId: draft.subServiceId || undefined,
@@ -1171,8 +1222,7 @@ export function IndividualBookingFlowPage() {
       }
 
       const days = durationKindToDays(draft.durationKind, draft.durationDays)
-      const kind = draft.durationKind || 'few_hours'
-      const hours = draft.bookingType === 'instant' ? (draft.hours || draft.minHours || 1) : (days > 0 ? days * 8 : (kind === 'few_hours' ? (draft.hours || draft.minHours || 1) : (kind === 'half_day' ? 4 : 8)))
+      const hours = resolveDraftBookingHours(draft)
       const payload = {
         serviceId: draft.serviceId || draft.categoryId,
         subServiceId: draft.subServiceId || undefined,
@@ -2602,7 +2652,7 @@ export function IndividualBookingFlowPage() {
                             onChange={(val) => {
                               const newList = [...(draft.contractorServices?.length ? draft.contractorServices : [{ serviceId: draft.serviceId || draft.categoryId, quantity: draft.quantity || 1 }])]
                               const selectedService = availableServicesList.find(s => s.value === val)
-                              newList[idx] = { ...newList[idx], serviceId: val, price: selectedService?.basePrice || selectedService?.hourlyPrice || 0 }
+                              newList[idx] = { ...newList[idx], serviceId: val, price: getServiceChargePrice(selectedService) }
                               syncDraft({ contractorServices: newList })
                             }}
                             options={availableServicesList}
@@ -2651,6 +2701,31 @@ export function IndividualBookingFlowPage() {
                     </button>
                   </motion.div>
                 </>
+              ) : null}
+
+            {!draft.isPackage &&
+              !draft.packageId &&
+              !packageIdParam &&
+              (draft.chargeType || 'PER_HOUR') === 'PER_HOUR' &&
+              (Number(draft.minHours) > 0 || Number(draft.maxHours) > 0) ? (
+                <motion.div>
+                  <FieldLabel>
+                    Select Hours
+                    <span className="ml-1.5 text-[11px] font-semibold text-teal-700 normal-case">
+                      ({Number(draft.minHours) > 0 && Number(draft.maxHours) > 0
+                        ? `Min ${formatDuration(draft.minHours)} – Max ${formatDuration(draft.maxHours)}`
+                        : Number(draft.minHours) > 0
+                          ? `Min ${formatDuration(draft.minHours)}`
+                          : `Max ${formatDuration(draft.maxHours)}`})
+                    </span>
+                  </FieldLabel>
+                  <AppSearchableSelect
+                    value={resolveDraftBookingHours(draft)}
+                    onChange={(val) => syncDraft({ hours: parseFloat(val) || Number(draft.minHours) || 1 })}
+                    hideSearch
+                    options={buildHourSelectOptions(draft.minHours, draft.maxHours)}
+                  />
+                </motion.div>
               ) : null}
 
             {draft.bookingType !== 'instant' ? (
@@ -2743,13 +2818,17 @@ export function IndividualBookingFlowPage() {
                     {draft.bookingType === 'instant' ? 'Earliest Available' : draft.timeSlot}
                   </span>
                 </div>
-                {(draft.bookingType !== 'instant' || parseFloat(draft.hours) > 0 || parseFloat(draft.minHours) > 0) && (
+                {(draft.bookingType !== 'instant' ||
+                  ((draft.chargeType || 'PER_HOUR') === 'PER_HOUR' &&
+                    (parseFloat(draft.hours) > 0 || parseFloat(draft.minHours) > 0))) && (
                   <div className="flex justify-between">
                     <span className="lc-booking-flow-muted">Duration</span>
                     <span className="font-bold text-black">
                       {draft.bookingType === 'instant'
-                        ? formatDuration(parseFloat(draft.hours) || parseFloat(draft.minHours))
-                        : durationKindLabel(draft.durationKind)}
+                        ? formatDuration(resolveDraftBookingHours(draft))
+                        : ((draft.chargeType || 'PER_HOUR') === 'PER_HOUR' && (Number(draft.minHours) > 0 || Number(draft.maxHours) > 0))
+                          ? formatDuration(resolveDraftBookingHours(draft))
+                          : durationKindLabel(draft.durationKind)}
                     </span>
                   </div>
                 )}
@@ -2853,16 +2932,23 @@ export function IndividualBookingFlowPage() {
                         <span>Service fee</span>
                         <span className="text-[11px] text-slate-500 font-medium">
                           {(() => {
-                            const h = draft.durationKind === 'few_hours' ? (parseFloat(draft.hours) || parseFloat(draft.minHours) || 1) : 
-                                     draft.durationKind === 'half_day' ? 4 : 
-                                     draft.durationKind === 'full_day' ? 8 : 
-                                     draft.durationKind === 'multi_day' ? ((draft.durationDays || 1) * 8) : 
-                                     (parseFloat(draft.hours) || parseFloat(draft.minHours) || 1);
-                            const q = draft.quantity || 1;
-                            const hLabel = h === 0.5 ? '30 min' : `${h} hrs`
-                            const effectiveSubTotal = Number(calculatedBill.subTotal || calculatedBill.basePrice || draft.servicePrice || 0);
-                            const unitHourlyRate = (h * q) > 0 ? (effectiveSubTotal / (h * q)) : effectiveSubTotal;
-                            return `Hourly rate (${formatInr(unitHourlyRate)}/hr) × ${hLabel}${q > 1 ? ` × ${q} service providers` : ''}`;
+                            const breakdownItem = calculatedBill.breakdown?.[0]
+                            const itemCt = breakdownItem?.chargeType || draft.chargeType || 'PER_HOUR'
+                            const itemUnitName = breakdownItem?.unitName || draft.unitName || 'unit'
+                            const q = draft.quantity || 1
+                            const effectiveSubTotal = Number(calculatedBill.subTotal || calculatedBill.basePrice || draft.servicePrice || 0)
+                            if (itemCt === 'NONE') {
+                              const unitRate = q > 0 ? effectiveSubTotal / q : effectiveSubTotal
+                              return `Fixed / flat rate (${formatInr(unitRate)})${q > 1 ? ` × ${q}` : ''}`
+                            }
+                            if (itemCt === 'UNIT_WISE') {
+                              const unitRate = q > 0 ? effectiveSubTotal / q : effectiveSubTotal
+                              return `Unit rate (${formatInr(unitRate)}/${itemUnitName})${q > 1 ? ` × ${q}` : ''}`
+                            }
+                            const h = breakdownItem?.hours || resolveDraftBookingHours(draft)
+                            const hLabel = h === 0.5 ? '30 min' : `${h} ${h === 1 ? 'hr' : 'hrs'}`
+                            const unitHourlyRate = (h * q) > 0 ? (effectiveSubTotal / (h * q)) : effectiveSubTotal
+                            return `Hourly rate (${formatInr(unitHourlyRate)}/hr) × ${hLabel}${q > 1 ? ` × ${q} service providers` : ''}`
                           })()}
                         </span>
                       </span>

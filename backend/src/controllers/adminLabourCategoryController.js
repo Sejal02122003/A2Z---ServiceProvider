@@ -15,6 +15,77 @@ function normalizeImageUrl(value) {
   return normalized
 }
 
+function toNonNegativeNumber(value) {
+  const n = Number(value)
+  return Number.isFinite(n) && n >= 0 ? n : 0
+}
+
+function normalizeOptionalDurationMins(value) {
+  const n = Number(value)
+  return Number.isFinite(n) && n > 0 ? Math.round(n) : null
+}
+
+function resolveIsolatedChargeFields({
+  chargeType = 'PER_HOUR',
+  unitName = '',
+  pricePerUnit = 0,
+  basePrice = 0,
+  hourlyPrice = 0,
+  minHours = 0,
+  maxHours = 0,
+} = {}) {
+  const validType = ['PER_HOUR', 'UNIT_WISE', 'NONE'].includes(chargeType) ? chargeType : 'PER_HOUR'
+  if (validType === 'UNIT_WISE') {
+    return {
+      chargeType: 'UNIT_WISE',
+      unitName: String(unitName || '').trim(),
+      pricePerUnit: toNonNegativeNumber(pricePerUnit),
+      basePrice: 0,
+      hourlyPrice: 0,
+      minHours: 0,
+      maxHours: 0,
+    }
+  }
+  if (validType === 'NONE') {
+    return {
+      chargeType: 'NONE',
+      unitName: '',
+      pricePerUnit: 0,
+      basePrice: toNonNegativeNumber(basePrice),
+      hourlyPrice: 0,
+      minHours: 0,
+      maxHours: 0,
+    }
+  }
+  return {
+    chargeType: 'PER_HOUR',
+    unitName: '',
+    pricePerUnit: 0,
+    basePrice: 0,
+    hourlyPrice: toNonNegativeNumber(hourlyPrice),
+    minHours: toNonNegativeNumber(minHours),
+    maxHours: toNonNegativeNumber(maxHours),
+  }
+}
+
+function normalizeSubServicesList(subServices, includeId = false) {
+  if (!Array.isArray(subServices)) return []
+  return subServices
+    .filter((ss) => ss && typeof ss.name === 'string' && ss.name.trim())
+    .map((ss) => ({
+      ...(includeId && ss._id ? { _id: ss._id } : {}),
+      name: ss.name.trim(),
+      description: String(ss.description || '').trim(),
+      price: Number(ss.price || 0),
+      originalPrice: Number(ss.originalPrice || ss.price || 0),
+      estimatedDurationMins: normalizeOptionalDurationMins(ss.estimatedDurationMins),
+      iconUrl: String(ss.iconUrl || '').trim(),
+      isActive: ss.isActive !== false,
+      sortOrder: Number(ss.sortOrder || 0),
+    }))
+    .sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0))
+}
+
 export const listAllCategories = asyncHandler(async (_req, res) => {
   const cats = await LabourCategory.find().sort({ sortOrder: 1, name: 1 }).lean()
   const subcats = await LabourSubcategory.find().sort({ sortOrder: 1, name: 1 }).lean()
@@ -328,8 +399,8 @@ export const createService = asyncHandler(async (req, res) => {
     estimatedDurationMins = null,
     iconUrl,
     hourlyPrice = 0,
-    minHours = 1,
-    maxHours = 24,
+    minHours = 0,
+    maxHours = 0,
     discountType = 'PERCENTAGE',
     discountValue = 0,
     offerBadge = '',
@@ -365,21 +436,7 @@ export const createService = asyncHandler(async (req, res) => {
     }
     image = normalized
   }
-  const normalizedSubServices = Array.isArray(subServices)
-    ? subServices
-        .filter(ss => ss && typeof ss.name === 'string' && ss.name.trim())
-        .map(ss => ({
-          name: ss.name.trim(),
-          description: String(ss.description || '').trim(),
-          price: Number(ss.price || 0),
-          originalPrice: Number(ss.originalPrice || ss.price || 0),
-          estimatedDurationMins: ss.estimatedDurationMins != null && ss.estimatedDurationMins !== '' ? Number(ss.estimatedDurationMins) : null,
-          iconUrl: String(ss.iconUrl || '').trim(),
-          isActive: ss.isActive !== false,
-          sortOrder: Number(ss.sortOrder || 0),
-        }))
-        .sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0))
-    : []
+  const normalizedSubServices = normalizeSubServicesList(subServices, false)
 
   const normalizedInclusions = Array.isArray(inclusions)
     ? inclusions.map(i => String(i).trim()).filter(Boolean)
@@ -393,21 +450,25 @@ export const createService = asyncHandler(async (req, res) => {
       ? exclusions.split(/[\n,]/).map(e => e.trim()).filter(Boolean)
       : []
 
+  const isolatedCharge = resolveIsolatedChargeFields({
+    chargeType,
+    unitName,
+    pricePerUnit,
+    basePrice,
+    hourlyPrice,
+    minHours,
+    maxHours,
+  })
+
   const s = await LabourService.create({
     subcategoryId: subcat._id,
     name: name.trim(),
     description,
-    basePrice: Number(basePrice || 0),
-    estimatedDurationMins: estimatedDurationMins != null && estimatedDurationMins !== '' ? Number(estimatedDurationMins) : null,
+    estimatedDurationMins: normalizeOptionalDurationMins(estimatedDurationMins),
     iconUrl: image,
-    chargeType: ['PER_HOUR', 'UNIT_WISE', 'NONE'].includes(chargeType) ? chargeType : 'PER_HOUR',
-    unitName: String(unitName || '').trim(),
-    pricePerUnit: Number(pricePerUnit || 0),
-    hourlyPrice: Number(hourlyPrice || 0),
-    minHours: Number(minHours),
-    maxHours: Number(maxHours),
+    ...isolatedCharge,
     discountType,
-    discountValue: Number(discountValue),
+    discountValue: toNonNegativeNumber(discountValue),
     offerBadge: String(offerBadge || '').trim(),
     offerDescription: String(offerDescription || '').trim(),
     isAllZones: Boolean(isAllZones),
@@ -478,39 +539,41 @@ export const patchService = asyncHandler(async (req, res) => {
   if (targetSubcategory) s.subcategoryId = targetSubcategory._id
   if (name != null) s.name = targetName
   if (description != null) s.description = String(description)
-  if (estimatedDurationMins !== undefined) s.estimatedDurationMins = estimatedDurationMins != null && estimatedDurationMins !== '' ? Number(estimatedDurationMins) : null
+  if (estimatedDurationMins !== undefined) s.estimatedDurationMins = normalizeOptionalDurationMins(estimatedDurationMins)
   if (sortOrder != null) s.sortOrder = Number(sortOrder) || 0
   if (isActive != null) s.isActive = Boolean(isActive)
-  if (chargeType != null && ['PER_HOUR', 'UNIT_WISE', 'NONE'].includes(chargeType)) s.chargeType = chargeType
-  if (unitName !== undefined) s.unitName = String(unitName || '').trim()
-  if (pricePerUnit != null) s.pricePerUnit = Number(pricePerUnit)
-  if (basePrice != null) s.basePrice = Number(basePrice)
-  if (hourlyPrice != null) s.hourlyPrice = Number(hourlyPrice)
-  if (minHours != null) s.minHours = Number(minHours)
-  if (maxHours != null) s.maxHours = Number(maxHours)
+  const hasChargeUpdate =
+    chargeType !== undefined ||
+    unitName !== undefined ||
+    pricePerUnit !== undefined ||
+    basePrice !== undefined ||
+    hourlyPrice !== undefined ||
+    minHours !== undefined ||
+    maxHours !== undefined
+  if (hasChargeUpdate) {
+    const nextChargeType =
+      chargeType != null && ['PER_HOUR', 'UNIT_WISE', 'NONE'].includes(chargeType)
+        ? chargeType
+        : (s.chargeType || 'PER_HOUR')
+    const isolated = resolveIsolatedChargeFields({
+      chargeType: nextChargeType,
+      unitName: unitName !== undefined ? unitName : s.unitName,
+      pricePerUnit: pricePerUnit !== undefined ? pricePerUnit : s.pricePerUnit,
+      basePrice: basePrice !== undefined ? basePrice : s.basePrice,
+      hourlyPrice: hourlyPrice !== undefined ? hourlyPrice : s.hourlyPrice,
+      minHours: minHours !== undefined ? minHours : s.minHours,
+      maxHours: maxHours !== undefined ? maxHours : s.maxHours,
+    })
+    Object.assign(s, isolated)
+  }
   if (discountType != null) s.discountType = discountType
-  if (discountValue != null) s.discountValue = Number(discountValue)
+  if (discountValue != null) s.discountValue = toNonNegativeNumber(discountValue)
   if (offerBadge !== undefined) s.offerBadge = String(offerBadge || '').trim()
   if (offerDescription !== undefined) s.offerDescription = String(offerDescription || '').trim()
   if (isAllZones != null) s.isAllZones = Boolean(isAllZones)
   if (zones != null && Array.isArray(zones)) s.zones = zones
   if (subServices !== undefined) {
-    s.subServices = Array.isArray(subServices)
-      ? subServices
-          .filter(ss => ss && typeof ss.name === 'string' && ss.name.trim())
-          .map(ss => ({
-            ...(ss._id ? { _id: ss._id } : {}),
-            name: ss.name.trim(),
-            description: String(ss.description || '').trim(),
-            price: Number(ss.price || 0),
-            originalPrice: Number(ss.originalPrice || ss.price || 0),
-            estimatedDurationMins: ss.estimatedDurationMins != null && ss.estimatedDurationMins !== '' ? Number(ss.estimatedDurationMins) : null,
-            iconUrl: String(ss.iconUrl || '').trim(),
-            isActive: ss.isActive !== false,
-            sortOrder: Number(ss.sortOrder || 0),
-          }))
-          .sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0))
-      : []
+    s.subServices = normalizeSubServicesList(subServices, true)
   }
   if (iconUrl !== undefined) {
     const normalized = normalizeImageUrl(iconUrl)

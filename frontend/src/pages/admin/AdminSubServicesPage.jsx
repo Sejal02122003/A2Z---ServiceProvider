@@ -242,7 +242,7 @@ function AddSubServiceModal({
         description: description.trim(),
         price: Number(price) || 0,
         originalPrice: Number(originalPrice) || Number(price) || 0,
-        estimatedDurationMins: estimatedDurationMins !== '' && estimatedDurationMins != null ? Number(estimatedDurationMins) : null,
+        estimatedDurationMins: Number.isFinite(Number(estimatedDurationMins)) && Number(estimatedDurationMins) > 0 ? Math.round(Number(estimatedDurationMins)) : null,
         iconUrl: iconUrl.trim(),
         isActive: Boolean(isActive),
       }
@@ -459,8 +459,8 @@ function AddSubServiceModal({
                 <Clock className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
                 <input
                   type="number"
-                  min="5"
-                  step="5"
+                  min="0"
+                  step="1"
                   placeholder="Not set"
                   value={estimatedDurationMins}
                   onChange={(e) => setEstimatedDurationMins(e.target.value)}
@@ -717,7 +717,7 @@ function EditSubServiceModal({
         description: description.trim(),
         price: Number(price) || 0,
         originalPrice: Number(originalPrice) || Number(price) || 0,
-        estimatedDurationMins: estimatedDurationMins !== '' && estimatedDurationMins != null ? Number(estimatedDurationMins) : null,
+        estimatedDurationMins: Number.isFinite(Number(estimatedDurationMins)) && Number(estimatedDurationMins) > 0 ? Math.round(Number(estimatedDurationMins)) : null,
         iconUrl: iconUrl.trim(),
         isActive: Boolean(isActive),
       }
@@ -942,8 +942,8 @@ function EditSubServiceModal({
                 <Clock className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
                 <input
                   type="number"
-                  min="5"
-                  step="5"
+                  min="0"
+                  step="1"
                   placeholder="Not set"
                   value={estimatedDurationMins}
                   onChange={(e) => setEstimatedDurationMins(e.target.value)}

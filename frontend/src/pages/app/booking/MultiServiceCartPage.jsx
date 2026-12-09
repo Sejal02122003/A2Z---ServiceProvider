@@ -252,8 +252,8 @@ export function MultiServiceCartPage() {
           subServiceName: it.subServiceName || undefined,
           quantity: it.quantity || 1,
           hours: it.hours || 1,
-          estimatedDurationMins: it.estimatedDurationMins || 45,
-          totalDurationMins: (it.estimatedDurationMins || 45) * (it.quantity || 1),
+          estimatedDurationMins: Number(it.estimatedDurationMins) > 0 ? Number(it.estimatedDurationMins) : null,
+          totalDurationMins: Number(it.estimatedDurationMins) > 0 ? Number(it.estimatedDurationMins) * (it.quantity || 1) : 0,
         })),
         serviceId: cartItems[0]?.serviceId,
         subcategoryId: cartItems[0]?.subcategoryId,
@@ -497,8 +497,11 @@ export function MultiServiceCartPage() {
                   String(b.subServiceId || '') === String(item.subServiceId || '')
               )
               const lineFinalPrice = serverLine ? serverLine.subTotal : item.price * (item.quantity || 1)
+              const lineOrigHours = serverLine
+                ? ((serverLine.chargeType || item.chargeType || 'PER_HOUR') === 'PER_HOUR' ? (serverLine.hours || item.hours || 1) : 1)
+                : 1
               const lineOrigPrice = serverLine
-                ? (serverLine.originalHourlyRate || serverLine.hourlyRate) * (serverLine.hours || item.hours || 1) * (serverLine.quantity || item.quantity || 1)
+                ? (serverLine.originalHourlyRate || serverLine.hourlyRate) * lineOrigHours * (serverLine.quantity || item.quantity || 1)
                 : item.originalPrice * (item.quantity || 1)
               const showLineBadge = Boolean(item.offerBadge) && (!billData?.specialOffer || billData.specialOffer.isEligible)
 

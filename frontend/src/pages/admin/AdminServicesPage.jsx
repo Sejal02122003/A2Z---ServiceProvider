@@ -1,4 +1,4 @@
-﻿import { useCallback, useEffect, useState, useMemo } from 'react'
+import { useCallback, useEffect, useState, useMemo } from 'react'
 import { Link } from 'react-router-dom'
 import { motion, useReducedMotion } from 'framer-motion'
 import { Plus, Search, RefreshCw, Edit2, Trash2, Wrench, Eye, X, AlertTriangle, Package, Flame } from 'lucide-react'
@@ -20,19 +20,240 @@ import { AppPrimaryButton } from '../../components/app/AppPrimaryButton.jsx'
 import { getCategoryImageUrl } from '../../lib/labourCategoryDisplay.js'
 import { UPLOAD_FOLDERS } from '../../constants/uploadFolders.js'
 import { assetUrlFromUpload, uploadMedia } from '../../api/uploadApi.js'
+import { getServiceChargePrice } from '../../lib/serviceOfferUtils.js'
+
+const CHARGE_TYPE_LABELS = { PER_HOUR: 'Per Hour', UNIT_WISE: 'Unit Wise', NONE: 'Fixed / Flat' }
+const UNIT_SUGGESTION_CHIPS = ['sq ft', 'piece', 'item', 'room', 'tap', 'point', 'appliance', 'kg']
+
+function toNonNegativeNum(value) {
+  const n = Number.parseFloat(value)
+  return Number.isFinite(n) && n >= 0 ? n : 0
+}
+
+function normalizeDurationMinsOrNull(value) {
+  const n = Number(value)
+  return Number.isFinite(n) && n > 0 ? Math.round(n) : null
+}
+
+function buildIsolatedChargePayload({ chargeType, hourlyPrice, minHours, maxHours, unitName, pricePerUnit, flatPrice }) {
+  if (chargeType === 'UNIT_WISE') {
+    const resolvedPricePerUnit = toNonNegativeNum(pricePerUnit)
+    return {
+      chargeType: 'UNIT_WISE',
+      unitName: String(unitName || '').trim(),
+      pricePerUnit: resolvedPricePerUnit,
+      basePrice: 0,
+      hourlyPrice: 0,
+      minHours: 0,
+      maxHours: 0,
+      activePrice: resolvedPricePerUnit,
+    }
+  }
+  if (chargeType === 'NONE') {
+    const resolvedFlatPrice = toNonNegativeNum(flatPrice)
+    return {
+      chargeType: 'NONE',
+      unitName: '',
+      pricePerUnit: 0,
+      basePrice: resolvedFlatPrice,
+      hourlyPrice: 0,
+      minHours: 0,
+      maxHours: 0,
+      activePrice: resolvedFlatPrice,
+    }
+  }
+  const resolvedHourlyPrice = toNonNegativeNum(hourlyPrice)
+  return {
+    chargeType: 'PER_HOUR',
+    unitName: '',
+    pricePerUnit: 0,
+    basePrice: 0,
+    hourlyPrice: resolvedHourlyPrice,
+    minHours: toNonNegativeNum(minHours),
+    maxHours: toNonNegativeNum(maxHours),
+    activePrice: resolvedHourlyPrice,
+  }
+}
+
+function ChargeOptionsFields({
+  chargeType,
+  onSelectChargeType,
+  originalChargeType = null,
+  hourlyPrice,
+  setHourlyPrice,
+  minHours,
+  setMinHours,
+  maxHours,
+  setMaxHours,
+  unitName,
+  setUnitName,
+  pricePerUnit,
+  setPricePerUnit,
+  flatPrice,
+  setFlatPrice,
+}) {
+  return (
+    <>
+      <div className="col-span-2">
+        <label className="mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-slate-500">Charges Option</label>
+        <div className="grid grid-cols-3 gap-2">
+          <button
+            type="button"
+            onClick={() => onSelectChargeType('PER_HOUR')}
+            className={`flex flex-col items-center justify-center gap-1 rounded-xl border p-2.5 text-center transition ${
+              chargeType === 'PER_HOUR'
+                ? 'border-brand bg-brand/5 text-brand ring-2 ring-brand/20 font-bold'
+                : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300'
+            }`}
+          >
+            <span className="text-base">⏱️</span>
+            <span className="text-xs font-bold">Per Hour</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => onSelectChargeType('UNIT_WISE')}
+            className={`flex flex-col items-center justify-center gap-1 rounded-xl border p-2.5 text-center transition ${
+              chargeType === 'UNIT_WISE'
+                ? 'border-brand bg-brand/5 text-brand ring-2 ring-brand/20 font-bold'
+                : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300'
+            }`}
+          >
+            <span className="text-base">📦</span>
+            <span className="text-xs font-bold">Unit Wise</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => onSelectChargeType('NONE')}
+            className={`flex flex-col items-center justify-center gap-1 rounded-xl border p-2.5 text-center transition ${
+              chargeType === 'NONE'
+                ? 'border-brand bg-brand/5 text-brand ring-2 ring-brand/20 font-bold'
+                : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300'
+            }`}
+          >
+            <span className="text-base">🏷️</span>
+            <span className="text-xs font-bold">Fixed / Flat</span>
+          </button>
+        </div>
+        {originalChargeType && chargeType !== originalChargeType && (
+          <p className="mt-2 rounded-lg bg-amber-50 border border-amber-200 px-2.5 py-1.5 text-[11px] font-semibold text-amber-800">
+            ⚠️ Pricing model changed from {CHARGE_TYPE_LABELS[originalChargeType] || originalChargeType} to {CHARGE_TYPE_LABELS[chargeType] || chargeType}. Only the selected option&apos;s price below will be saved.
+          </p>
+        )}
+      </div>
+
+      {chargeType === 'PER_HOUR' && (
+        <>
+          <div className="col-span-2 sm:col-span-1">
+            <label className="mb-1 block text-[11px] font-bold uppercase text-slate-500">Hourly Rate (₹/hr)</label>
+            <input
+              type="number"
+              min="0"
+              value={hourlyPrice}
+              onChange={(e) => setHourlyPrice(e.target.value)}
+              className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-brand/35"
+            />
+          </div>
+
+          <div>
+            <label className="mb-1 block text-[11px] font-bold uppercase text-slate-500">
+              Min Hours <span className="normal-case font-normal text-slate-400">(0.5 = 30 min)</span>
+            </label>
+            <input
+              type="number"
+              min="0"
+              step="0.5"
+              value={minHours}
+              onChange={(e) => setMinHours(e.target.value)}
+              className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-brand/35"
+            />
+          </div>
+
+          <div>
+            <label className="mb-1 block text-[11px] font-bold uppercase text-slate-500">Max Hours</label>
+            <input
+              type="number"
+              min="0"
+              step="0.5"
+              value={maxHours}
+              onChange={(e) => setMaxHours(e.target.value)}
+              className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-brand/35"
+            />
+          </div>
+        </>
+      )}
+
+      {chargeType === 'UNIT_WISE' && (
+        <>
+          <div className="col-span-2 sm:col-span-1">
+            <label className="mb-1 block text-[11px] font-bold uppercase text-slate-500">Unit Name</label>
+            <input
+              type="text"
+              value={unitName}
+              onChange={(e) => setUnitName(e.target.value)}
+              placeholder="e.g. sq ft, piece, room, tap"
+              className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-brand/35"
+            />
+            <div className="mt-1.5 flex flex-wrap gap-1">
+              {UNIT_SUGGESTION_CHIPS.map(chip => (
+                <button
+                  key={chip}
+                  type="button"
+                  onClick={() => setUnitName(chip)}
+                  className={`rounded-md px-1.5 py-0.5 text-[10px] font-medium transition ${
+                    unitName === chip ? 'bg-brand text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                  }`}
+                >
+                  {chip}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="col-span-2 sm:col-span-1">
+            <label className="mb-1 block text-[11px] font-bold uppercase text-slate-500">
+              Price per {unitName || 'Unit'} (₹)
+            </label>
+            <input
+              type="number"
+              min="0"
+              value={pricePerUnit}
+              onChange={(e) => setPricePerUnit(e.target.value)}
+              className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-brand/35"
+            />
+          </div>
+        </>
+      )}
+
+      {chargeType === 'NONE' && (
+        <div className="col-span-2">
+          <label className="mb-1 block text-[11px] font-bold uppercase text-slate-500">Fixed / Flat Price (₹)</label>
+          <input
+            type="number"
+            min="0"
+            value={flatPrice}
+            onChange={(e) => setFlatPrice(e.target.value)}
+            placeholder="0"
+            className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-brand/35"
+          />
+        </div>
+      )}
+    </>
+  )
+}
 
 function AddServiceModal({ open, subcategories, activeZones = [], onClose, onSaved, busy, setBusy }) {
   const [name, setName] = useState('')
   const [sortOrder, setSortOrder] = useState(0)
+  const [estimatedDurationMins, setEstimatedDurationMins] = useState('')
   const [subcategoryId, setSubcategoryId] = useState('')
   const [description, setDescription] = useState('')
   const [chargeType, setChargeType] = useState('PER_HOUR')
   const [unitName, setUnitName] = useState('')
   const [pricePerUnit, setPricePerUnit] = useState(0)
-  const [basePrice, setBasePrice] = useState(0)
+  const [flatPrice, setFlatPrice] = useState(0)
   const [hourlyPrice, setHourlyPrice] = useState(0)
-  const [minHours, setMinHours] = useState(1)
-  const [maxHours, setMaxHours] = useState(24)
+  const [minHours, setMinHours] = useState(0)
+  const [maxHours, setMaxHours] = useState(0)
   const [discountType, setDiscountType] = useState('PERCENTAGE')
   const [discountValue, setDiscountValue] = useState(0)
   const [zones, setZones] = useState([])
@@ -48,6 +269,7 @@ function AddServiceModal({ open, subcategories, activeZones = [], onClose, onSav
     if (open) {
       setName('')
       setSortOrder(0)
+      setEstimatedDurationMins('')
       setSubcategoryId(subcategories[0]?._id ?? '')
       setDescription('')
       setInclusionsText('')
@@ -55,10 +277,10 @@ function AddServiceModal({ open, subcategories, activeZones = [], onClose, onSav
       setChargeType('PER_HOUR')
       setUnitName('')
       setPricePerUnit(0)
-      setBasePrice(0)
+      setFlatPrice(0)
       setHourlyPrice(0)
-      setMinHours(1)
-      setMaxHours(24)
+      setMinHours(0)
+      setMaxHours(0)
       setDiscountType('PERCENTAGE')
       setDiscountValue(0)
       setZones([])
@@ -100,32 +322,23 @@ function AddServiceModal({ open, subcategories, activeZones = [], onClose, onSav
     setError('')
     setBusy(true)
     try {
-      let resolvedBasePrice = 0
-      let resolvedHourlyPrice = 0
-      let resolvedPricePerUnit = 0
-
-      if (chargeType === 'PER_HOUR') {
-        resolvedHourlyPrice = Number(hourlyPrice) || 0
-        resolvedBasePrice = resolvedHourlyPrice
-      } else if (chargeType === 'UNIT_WISE') {
-        resolvedPricePerUnit = Number(pricePerUnit) || 0
-        resolvedBasePrice = resolvedPricePerUnit
-      } else {
-        resolvedBasePrice = Number(basePrice) || 0
-      }
+      const { activePrice, ...isolatedCharge } = buildIsolatedChargePayload({
+        chargeType,
+        hourlyPrice,
+        minHours,
+        maxHours,
+        unitName,
+        pricePerUnit,
+        flatPrice,
+      })
 
       const payload = {
         name: name.trim(),
         sortOrder: Number(sortOrder) || 0,
+        estimatedDurationMins: normalizeDurationMinsOrNull(estimatedDurationMins),
         subcategoryId,
         description: description.trim(),
-        chargeType,
-        unitName: chargeType === 'UNIT_WISE' ? unitName.trim() : '',
-        pricePerUnit: resolvedPricePerUnit,
-        basePrice: resolvedBasePrice,
-        hourlyPrice: resolvedHourlyPrice,
-        minHours: chargeType === 'PER_HOUR' ? (Number.isNaN(parseFloat(minHours)) ? 0.5 : parseFloat(minHours)) : 0,
-        maxHours: chargeType === 'PER_HOUR' ? Number(maxHours || 24) : 0,
+        ...isolatedCharge,
         discountType,
         discountValue: Number(discountValue),
         isAllZones: true,
@@ -133,20 +346,19 @@ function AddServiceModal({ open, subcategories, activeZones = [], onClose, onSav
           .filter(z => (typeof z.zone === 'object' ? z.zone?._id : z.zone))
           .map(z => ({
             zone: typeof z.zone === 'object' ? z.zone._id : z.zone,
-            price: Number(z.price) > 0 ? Number(z.price) : Number(resolvedBasePrice || resolvedHourlyPrice || 0)
+            price: Number(z.price) > 0 ? Number(z.price) : activePrice
           })),
         subServices: subServices
           .filter((ss) => ss.name && ss.name.trim())
           .map((ss, idx) => {
-            const fallbackP = Number(resolvedBasePrice || resolvedHourlyPrice || 0)
-            const p = Number(ss.price) > 0 ? Number(ss.price) : fallbackP
+            const p = Number(ss.price) > 0 ? Number(ss.price) : activePrice
             const op = Number(ss.originalPrice) > 0 ? Number(ss.originalPrice) : p
             return {
               name: ss.name.trim(),
               description: String(ss.description || '').trim(),
               price: p,
               originalPrice: op,
-              estimatedDurationMins: Number(ss.estimatedDurationMins) > 0 ? Number(ss.estimatedDurationMins) : null,
+              estimatedDurationMins: normalizeDurationMinsOrNull(ss.estimatedDurationMins),
               sortOrder: Number(ss.sortOrder) || idx,
               isActive: ss.isActive !== false,
             }
@@ -218,6 +430,20 @@ function AddServiceModal({ open, subcategories, activeZones = [], onClose, onSav
               />
             </div>
 
+            <div className="col-span-2 sm:col-span-1">
+              <label className="mb-1 block text-[11px] font-bold uppercase text-slate-500">
+                Estimated Duration (Mins) <span className="normal-case font-normal text-slate-400">(optional)</span>
+              </label>
+              <input
+                type="number"
+                min="0"
+                value={estimatedDurationMins}
+                onChange={(e) => setEstimatedDurationMins(e.target.value)}
+                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-brand/35"
+                placeholder="0 (hidden if 0 or blank)"
+              />
+            </div>
+
             <div className="col-span-2">
               <label className="mb-1 block text-[11px] font-bold uppercase text-slate-500">Description</label>
               <textarea
@@ -259,146 +485,22 @@ function AddServiceModal({ open, subcategories, activeZones = [], onClose, onSav
               </div>
             </div>
 
-            {/* Charges Option: 3 options */}
-            <div className="col-span-2">
-              <label className="mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-slate-500">Charges Option</label>
-              <div className="grid grid-cols-3 gap-2">
-                <button
-                  type="button"
-                  onClick={() => setChargeType('PER_HOUR')}
-                  className={`flex flex-col items-center justify-center gap-1 rounded-xl border p-2.5 text-center transition ${
-                    chargeType === 'PER_HOUR'
-                      ? 'border-brand bg-brand/5 text-brand ring-2 ring-brand/20 font-bold'
-                      : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300'
-                  }`}
-                >
-                  <span className="text-base">⏱️</span>
-                  <span className="text-xs font-bold">Per Hour</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setChargeType('UNIT_WISE')}
-                  className={`flex flex-col items-center justify-center gap-1 rounded-xl border p-2.5 text-center transition ${
-                    chargeType === 'UNIT_WISE'
-                      ? 'border-brand bg-brand/5 text-brand ring-2 ring-brand/20 font-bold'
-                      : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300'
-                  }`}
-                >
-                  <span className="text-base">📦</span>
-                  <span className="text-xs font-bold">Unit Wise</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setChargeType('NONE')}
-                  className={`flex flex-col items-center justify-center gap-1 rounded-xl border p-2.5 text-center transition ${
-                    chargeType === 'NONE'
-                      ? 'border-brand bg-brand/5 text-brand ring-2 ring-brand/20 font-bold'
-                      : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300'
-                  }`}
-                >
-                  <span className="text-base">🏷️</span>
-                  <span className="text-xs font-bold">Fixed / Flat</span>
-                </button>
-              </div>
-            </div>
-
-            {/* Dynamic Charge Inputs */}
-            {chargeType === 'PER_HOUR' && (
-              <>
-                <div className="col-span-2 sm:col-span-1">
-                  <label className="mb-1 block text-[11px] font-bold uppercase text-slate-500">Hourly Rate (₹/hr)</label>
-                  <input
-                    type="number"
-                    min="0"
-                    value={hourlyPrice}
-                    onChange={(e) => setHourlyPrice(e.target.value)}
-                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-brand/35"
-                  />
-                </div>
-
-                <div>
-                  <label className="mb-1 block text-[11px] font-bold uppercase text-slate-500">Min Hours <span className="normal-case font-normal text-slate-400">(0.5 = 30 min)</span></label>
-                  <input
-                    type="number"
-                    min="0"
-                    step="0.5"
-                    value={minHours}
-                    onChange={(e) => {
-                      const v = parseFloat(e.target.value)
-                      setMinHours(Number.isNaN(v) ? 0 : v)
-                    }}
-                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-brand/35"
-                  />
-                </div>
-
-                <div>
-                  <label className="mb-1 block text-[11px] font-bold uppercase text-slate-500">Max Hours</label>
-                  <input
-                    type="number"
-                    min="1"
-                    value={maxHours}
-                    onChange={(e) => setMaxHours(e.target.value)}
-                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-brand/35"
-                  />
-                </div>
-              </>
-            )}
-
-            {chargeType === 'UNIT_WISE' && (
-              <>
-                <div className="col-span-2 sm:col-span-1">
-                  <label className="mb-1 block text-[11px] font-bold uppercase text-slate-500">Unit Name</label>
-                  <input
-                    type="text"
-                    value={unitName}
-                    onChange={(e) => setUnitName(e.target.value)}
-                    placeholder="e.g. sq ft, piece, room, tap"
-                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-brand/35"
-                  />
-                  <div className="mt-1.5 flex flex-wrap gap-1">
-                    {['sq ft', 'piece', 'item', 'room', 'tap', 'point', 'appliance', 'kg'].map(chip => (
-                      <button
-                        key={chip}
-                        type="button"
-                        onClick={() => setUnitName(chip)}
-                        className={`rounded-md px-1.5 py-0.5 text-[10px] font-medium transition ${
-                          unitName === chip ? 'bg-brand text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                        }`}
-                      >
-                        {chip}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                <div className="col-span-2 sm:col-span-1">
-                  <label className="mb-1 block text-[11px] font-bold uppercase text-slate-500">
-                    Price per {unitName || 'Unit'} (₹)
-                  </label>
-                  <input
-                    type="number"
-                    min="0"
-                    value={pricePerUnit}
-                    onChange={(e) => setPricePerUnit(e.target.value)}
-                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-brand/35"
-                  />
-                </div>
-              </>
-            )}
-
-            {chargeType === 'NONE' && (
-              <div className="col-span-2">
-                <label className="mb-1 block text-[11px] font-bold uppercase text-slate-500">Fixed / Flat Price (₹)</label>
-                <input
-                  type="number"
-                  min="0"
-                  value={basePrice}
-                  onChange={(e) => setBasePrice(e.target.value)}
-                  placeholder="0"
-                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-brand/35"
-                />
-              </div>
-            )}
+            <ChargeOptionsFields
+              chargeType={chargeType}
+              onSelectChargeType={setChargeType}
+              hourlyPrice={hourlyPrice}
+              setHourlyPrice={setHourlyPrice}
+              minHours={minHours}
+              setMinHours={setMinHours}
+              maxHours={maxHours}
+              setMaxHours={setMaxHours}
+              unitName={unitName}
+              setUnitName={setUnitName}
+              pricePerUnit={pricePerUnit}
+              setPricePerUnit={setPricePerUnit}
+              flatPrice={flatPrice}
+              setFlatPrice={setFlatPrice}
+            />
 
             <div>
               <label className="mb-1 block text-[11px] font-bold uppercase text-slate-500">Discount Type</label>
@@ -545,7 +647,14 @@ function AddServiceModal({ open, subcategories, activeZones = [], onClose, onSav
                 </div>
                 <button
                   type="button"
-                  onClick={() => setSubServices([...subServices, { name: '', price: Number(hourlyPrice || basePrice || pricePerUnit || 0), estimatedDurationMins: '', description: '', isActive: true }])}
+                  onClick={() => {
+                    const defaultSubPrice = chargeType === 'UNIT_WISE'
+                      ? toNonNegativeNum(pricePerUnit)
+                      : chargeType === 'NONE'
+                        ? toNonNegativeNum(flatPrice)
+                        : toNonNegativeNum(hourlyPrice)
+                    setSubServices([...subServices, { name: '', price: defaultSubPrice, estimatedDurationMins: '', description: '', isActive: true }])
+                  }}
                   className="inline-flex items-center gap-1 rounded-xl bg-indigo-600 px-3 py-1.5 text-xs font-bold text-white shadow-sm hover:bg-indigo-700 transition"
                 >
                   <Plus className="h-3.5 w-3.5" />
@@ -643,7 +752,7 @@ function AddServiceModal({ open, subcategories, activeZones = [], onClose, onSav
                           <label className="block text-[10px] font-bold uppercase text-slate-400 mb-0.5">Duration (mins) — optional</label>
                           <input
                             type="number"
-                            min="5"
+                            min="0"
                             placeholder="Not set"
                             value={subItem.estimatedDurationMins ?? ''}
                             onChange={(e) => {
@@ -697,17 +806,17 @@ function AddServiceModal({ open, subcategories, activeZones = [], onClose, onSav
 function EditServiceModal({ open, service, subcategories, activeZones = [], onClose, onSaved, busy, setBusy }) {
   const [name, setName] = useState('')
   const [sortOrder, setSortOrder] = useState(0)
+  const [estimatedDurationMins, setEstimatedDurationMins] = useState('')
   const [subcategoryId, setSubcategoryId] = useState('')
   const [description, setDescription] = useState('')
   const [chargeType, setChargeType] = useState('PER_HOUR')
   const [originalChargeType, setOriginalChargeType] = useState('PER_HOUR')
-  const [confirmChargeTypeSwitch, setConfirmChargeTypeSwitch] = useState(false)
   const [unitName, setUnitName] = useState('')
   const [pricePerUnit, setPricePerUnit] = useState(0)
-  const [basePrice, setBasePrice] = useState(0)
+  const [flatPrice, setFlatPrice] = useState(0)
   const [hourlyPrice, setHourlyPrice] = useState(0)
-  const [minHours, setMinHours] = useState(1)
-  const [maxHours, setMaxHours] = useState(24)
+  const [minHours, setMinHours] = useState(0)
+  const [maxHours, setMaxHours] = useState(0)
   const [discountType, setDiscountType] = useState('PERCENTAGE')
   const [discountValue, setDiscountValue] = useState(0)
   const [zones, setZones] = useState([])
@@ -728,22 +837,25 @@ function EditServiceModal({ open, service, subcategories, activeZones = [], onCl
           : service.subcategoryId
             ? String(service.subcategoryId)
             : (subcategories[0]?._id ?? '')
+      const svcChargeType = service.chargeType || 'PER_HOUR'
+      setSortOrder(service.sortOrder ?? 0)
+      setEstimatedDurationMins(Number(service.estimatedDurationMins) > 0 ? String(service.estimatedDurationMins) : '')
       setSubcategoryId(initSubcatId)
       setDescription(service.description || '')
-      setChargeType(service.chargeType || 'PER_HOUR')
-      setOriginalChargeType(service.chargeType || 'PER_HOUR')
-      setConfirmChargeTypeSwitch(false)
-      setUnitName(service.unitName || '')
-      setPricePerUnit(service.pricePerUnit ?? service.basePrice ?? 0)
-      setBasePrice(service.basePrice ?? service.hourlyPrice ?? 0)
-      setHourlyPrice(service.hourlyPrice ?? service.basePrice ?? 0)
-      setMinHours(service.minHours ?? 1)
-      setMaxHours(service.maxHours ?? 24)
+      setChargeType(svcChargeType)
+      setOriginalChargeType(svcChargeType)
+      setUnitName(svcChargeType === 'UNIT_WISE' ? (service.unitName || '') : '')
+      setPricePerUnit(svcChargeType === 'UNIT_WISE' ? (service.pricePerUnit ?? 0) : 0)
+      setFlatPrice(svcChargeType === 'NONE' ? (service.basePrice ?? 0) : 0)
+      setHourlyPrice(svcChargeType === 'PER_HOUR' ? (service.hourlyPrice ?? 0) : 0)
+      setMinHours(svcChargeType === 'PER_HOUR' ? (service.minHours ?? 0) : 0)
+      setMaxHours(svcChargeType === 'PER_HOUR' ? (service.maxHours ?? 0) : 0)
       setDiscountType(service.discountType ?? 'PERCENTAGE')
       setDiscountValue(service.discountValue ?? 0)
       
+      const activeSvcPrice = getServiceChargePrice(service)
       const safeZones = (service.zones ?? []).map(z => {
-        if (typeof z === 'string') return { zone: z, price: service.hourlyPrice ?? 0 }
+        if (typeof z === 'string') return { zone: z, price: activeSvcPrice }
         return z
       })
       setZones(safeZones)
@@ -758,8 +870,6 @@ function EditServiceModal({ open, service, subcategories, activeZones = [], onCl
   }, [open, service, subcategories])
 
   if (!open || !service) return null
-
-  const CHARGE_TYPE_LABELS = { PER_HOUR: 'Per Hour', UNIT_WISE: 'Unit Wise', NONE: 'Fixed / Flat' }
 
   async function handleFilePick(e) {
     const file = e.target.files?.[0]
@@ -787,40 +897,26 @@ function EditServiceModal({ open, service, subcategories, activeZones = [], onCl
       setError('Name and sub-category are required.')
       return
     }
-    if (chargeType !== originalChargeType && !confirmChargeTypeSwitch) {
-      setConfirmChargeTypeSwitch(true)
-      setError(`You're switching the pricing model from ${CHARGE_TYPE_LABELS[originalChargeType] || originalChargeType} to ${CHARGE_TYPE_LABELS[chargeType] || chargeType}. The old price will no longer apply — double-check the price below, then click Save Changes again to confirm.`)
-      return
-    }
     setError('')
     setBusy(true)
     try {
-      let resolvedBasePrice = 0
-      let resolvedHourlyPrice = 0
-      let resolvedPricePerUnit = 0
-
-      if (chargeType === 'PER_HOUR') {
-        resolvedHourlyPrice = Number(hourlyPrice) || 0
-        resolvedBasePrice = resolvedHourlyPrice
-      } else if (chargeType === 'UNIT_WISE') {
-        resolvedPricePerUnit = Number(pricePerUnit) || 0
-        resolvedBasePrice = resolvedPricePerUnit
-      } else {
-        resolvedBasePrice = Number(basePrice) || 0
-      }
+      const { activePrice, ...isolatedCharge } = buildIsolatedChargePayload({
+        chargeType,
+        hourlyPrice,
+        minHours,
+        maxHours,
+        unitName,
+        pricePerUnit,
+        flatPrice,
+      })
 
       const payload = {
         name: name.trim(),
         sortOrder: Number(sortOrder) || 0,
+        estimatedDurationMins: normalizeDurationMinsOrNull(estimatedDurationMins),
         subcategoryId,
         description: description.trim(),
-        chargeType,
-        unitName: chargeType === 'UNIT_WISE' ? unitName.trim() : '',
-        pricePerUnit: resolvedPricePerUnit,
-        basePrice: resolvedBasePrice,
-        hourlyPrice: resolvedHourlyPrice,
-        minHours: chargeType === 'PER_HOUR' ? (Number.isNaN(parseFloat(minHours)) ? 0.5 : parseFloat(minHours)) : 0,
-        maxHours: chargeType === 'PER_HOUR' ? Number(maxHours || 24) : 0,
+        ...isolatedCharge,
         discountType,
         discountValue: Number(discountValue),
         isAllZones: true,
@@ -828,13 +924,12 @@ function EditServiceModal({ open, service, subcategories, activeZones = [], onCl
           .filter(z => (typeof z.zone === 'object' ? z.zone?._id : z.zone))
           .map(z => ({
             zone: typeof z.zone === 'object' ? z.zone._id : z.zone,
-            price: Number(z.price) > 0 ? Number(z.price) : Number(resolvedBasePrice || resolvedHourlyPrice || 0)
+            price: Number(z.price) > 0 ? Number(z.price) : activePrice
           })),
         subServices: subServices
           .filter((ss) => ss.name && ss.name.trim())
           .map((ss, idx) => {
-            const fallbackP = Number(resolvedBasePrice || resolvedHourlyPrice || 0)
-            const p = Number(ss.price) > 0 ? Number(ss.price) : fallbackP
+            const p = Number(ss.price) > 0 ? Number(ss.price) : activePrice
             const op = Number(ss.originalPrice) > 0 ? Number(ss.originalPrice) : p
             return {
               ...(ss._id ? { _id: ss._id } : {}),
@@ -842,7 +937,7 @@ function EditServiceModal({ open, service, subcategories, activeZones = [], onCl
               description: String(ss.description || '').trim(),
               price: p,
               originalPrice: op,
-              estimatedDurationMins: Number(ss.estimatedDurationMins) > 0 ? Number(ss.estimatedDurationMins) : null,
+              estimatedDurationMins: normalizeDurationMinsOrNull(ss.estimatedDurationMins),
               sortOrder: Number(ss.sortOrder) || idx,
               isActive: ss.isActive !== false,
             }
@@ -914,6 +1009,20 @@ function EditServiceModal({ open, service, subcategories, activeZones = [], onCl
               />
             </div>
 
+            <div className="col-span-2 sm:col-span-1">
+              <label className="mb-1 block text-[11px] font-bold uppercase text-slate-500">
+                Estimated Duration (Mins) <span className="normal-case font-normal text-slate-400">(optional)</span>
+              </label>
+              <input
+                type="number"
+                min="0"
+                value={estimatedDurationMins}
+                onChange={(e) => setEstimatedDurationMins(e.target.value)}
+                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-brand/35"
+                placeholder="0 (hidden if 0 or blank)"
+              />
+            </div>
+
             <div className="col-span-2">
               <label className="mb-1 block text-[11px] font-bold uppercase text-slate-500">Description</label>
               <textarea
@@ -955,151 +1064,26 @@ function EditServiceModal({ open, service, subcategories, activeZones = [], onCl
               </div>
             </div>
 
-            {/* Charges Option: 3 options */}
-            <div className="col-span-2">
-              <label className="mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-slate-500">Charges Option</label>
-              <div className="grid grid-cols-3 gap-2">
-                <button
-                  type="button"
-                  onClick={() => { setChargeType('PER_HOUR'); setConfirmChargeTypeSwitch(false); setError('') }}
-                  className={`flex flex-col items-center justify-center gap-1 rounded-xl border p-2.5 text-center transition ${
-                    chargeType === 'PER_HOUR'
-                      ? 'border-brand bg-brand/5 text-brand ring-2 ring-brand/20 font-bold'
-                      : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300'
-                  }`}
-                >
-                  <span className="text-base">⏱️</span>
-                  <span className="text-xs font-bold">Per Hour</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => { setChargeType('UNIT_WISE'); setConfirmChargeTypeSwitch(false); setError('') }}
-                  className={`flex flex-col items-center justify-center gap-1 rounded-xl border p-2.5 text-center transition ${
-                    chargeType === 'UNIT_WISE'
-                      ? 'border-brand bg-brand/5 text-brand ring-2 ring-brand/20 font-bold'
-                      : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300'
-                  }`}
-                >
-                  <span className="text-base">📦</span>
-                  <span className="text-xs font-bold">Unit Wise</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => { setChargeType('NONE'); setConfirmChargeTypeSwitch(false); setError('') }}
-                  className={`flex flex-col items-center justify-center gap-1 rounded-xl border p-2.5 text-center transition ${
-                    chargeType === 'NONE'
-                      ? 'border-brand bg-brand/5 text-brand ring-2 ring-brand/20 font-bold'
-                      : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300'
-                  }`}
-                >
-                  <span className="text-base">🏷️</span>
-                  <span className="text-xs font-bold">Fixed / Flat</span>
-                </button>
-              </div>
-              {chargeType !== originalChargeType && (
-                <p className="mt-2 rounded-lg bg-amber-50 border border-amber-200 px-2.5 py-1.5 text-[11px] font-semibold text-amber-800">
-                  ⚠️ Pricing model changed from {CHARGE_TYPE_LABELS[originalChargeType] || originalChargeType} to {CHARGE_TYPE_LABELS[chargeType] || chargeType}. The old price won't be used — set the correct price below.
-                </p>
-              )}
-            </div>
-
-            {/* Dynamic Charge Inputs */}
-            {chargeType === 'PER_HOUR' && (
-              <>
-                <div className="col-span-2 sm:col-span-1">
-                  <label className="mb-1 block text-[11px] font-bold uppercase text-slate-500">Hourly Rate (₹/hr)</label>
-                  <input
-                    type="number"
-                    min="0"
-                    value={hourlyPrice}
-                    onChange={(e) => setHourlyPrice(e.target.value)}
-                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-brand/35"
-                  />
-                </div>
-
-                <div>
-                  <label className="mb-1 block text-[11px] font-bold uppercase text-slate-500">Min Hours <span className="normal-case font-normal text-slate-400">(0.5 = 30 min)</span></label>
-                  <input
-                    type="number"
-                    min="0"
-                    step="0.5"
-                    value={minHours}
-                    onChange={(e) => {
-                      const v = parseFloat(e.target.value)
-                      setMinHours(Number.isNaN(v) ? 0 : v)
-                    }}
-                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-brand/35"
-                  />
-                </div>
-
-                <div>
-                  <label className="mb-1 block text-[11px] font-bold uppercase text-slate-500">Max Hours</label>
-                  <input
-                    type="number"
-                    min="1"
-                    value={maxHours}
-                    onChange={(e) => setMaxHours(e.target.value)}
-                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-brand/35"
-                  />
-                </div>
-              </>
-            )}
-
-            {chargeType === 'UNIT_WISE' && (
-              <>
-                <div className="col-span-2 sm:col-span-1">
-                  <label className="mb-1 block text-[11px] font-bold uppercase text-slate-500">Unit Name</label>
-                  <input
-                    type="text"
-                    value={unitName}
-                    onChange={(e) => setUnitName(e.target.value)}
-                    placeholder="e.g. sq ft, piece, room, tap"
-                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-brand/35"
-                  />
-                  <div className="mt-1.5 flex flex-wrap gap-1">
-                    {['sq ft', 'piece', 'item', 'room', 'tap', 'point', 'appliance', 'kg'].map(chip => (
-                      <button
-                        key={chip}
-                        type="button"
-                        onClick={() => setUnitName(chip)}
-                        className={`rounded-md px-1.5 py-0.5 text-[10px] font-medium transition ${
-                          unitName === chip ? 'bg-brand text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                        }`}
-                      >
-                        {chip}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                <div className="col-span-2 sm:col-span-1">
-                  <label className="mb-1 block text-[11px] font-bold uppercase text-slate-500">
-                    Price per {unitName || 'Unit'} (₹)
-                  </label>
-                  <input
-                    type="number"
-                    min="0"
-                    value={pricePerUnit}
-                    onChange={(e) => setPricePerUnit(e.target.value)}
-                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-brand/35"
-                  />
-                </div>
-              </>
-            )}
-
-            {chargeType === 'NONE' && (
-              <div className="col-span-2">
-                <label className="mb-1 block text-[11px] font-bold uppercase text-slate-500">Fixed / Flat Price (₹)</label>
-                <input
-                  type="number"
-                  min="0"
-                  value={basePrice}
-                  onChange={(e) => setBasePrice(e.target.value)}
-                  placeholder="0"
-                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-brand/35"
-                />
-              </div>
-            )}
+            <ChargeOptionsFields
+              chargeType={chargeType}
+              onSelectChargeType={(nextType) => {
+                setChargeType(nextType)
+                setError('')
+              }}
+              originalChargeType={originalChargeType}
+              hourlyPrice={hourlyPrice}
+              setHourlyPrice={setHourlyPrice}
+              minHours={minHours}
+              setMinHours={setMinHours}
+              maxHours={maxHours}
+              setMaxHours={setMaxHours}
+              unitName={unitName}
+              setUnitName={setUnitName}
+              pricePerUnit={pricePerUnit}
+              setPricePerUnit={setPricePerUnit}
+              flatPrice={flatPrice}
+              setFlatPrice={setFlatPrice}
+            />
 
             <div>
               <label className="mb-1 block text-[11px] font-bold uppercase text-slate-500">Discount Type</label>
@@ -1246,7 +1230,14 @@ function EditServiceModal({ open, service, subcategories, activeZones = [], onCl
                 </div>
                 <button
                   type="button"
-                  onClick={() => setSubServices([...subServices, { name: '', price: Number(hourlyPrice || basePrice || pricePerUnit || 0), estimatedDurationMins: '', description: '', isActive: true }])}
+                  onClick={() => {
+                    const defaultSubPrice = chargeType === 'UNIT_WISE'
+                      ? toNonNegativeNum(pricePerUnit)
+                      : chargeType === 'NONE'
+                        ? toNonNegativeNum(flatPrice)
+                        : toNonNegativeNum(hourlyPrice)
+                    setSubServices([...subServices, { name: '', price: defaultSubPrice, estimatedDurationMins: '', description: '', isActive: true }])
+                  }}
                   className="inline-flex items-center gap-1 rounded-xl bg-indigo-600 px-3 py-1.5 text-xs font-bold text-white shadow-sm hover:bg-indigo-700 transition"
                 >
                   <Plus className="h-3.5 w-3.5" />
@@ -1344,7 +1335,7 @@ function EditServiceModal({ open, service, subcategories, activeZones = [], onCl
                           <label className="block text-[10px] font-bold uppercase text-slate-400 mb-0.5">Duration (mins) — optional</label>
                           <input
                             type="number"
-                            min="5"
+                            min="0"
                             placeholder="Not set"
                             value={subItem.estimatedDurationMins ?? ''}
                             onChange={(e) => {
@@ -1476,21 +1467,21 @@ function ViewServiceModal({ open, service, onClose }) {
                     <p className="text-[10px] font-bold uppercase text-slate-400">Price / Rate</p>
                     <p className="text-sm font-bold text-blue-600 font-mono">
                       {displayData.chargeType === 'UNIT_WISE'
-                        ? `₹${displayData.pricePerUnit || displayData.basePrice || 0} / ${displayData.unitName || 'unit'}`
+                        ? `₹${displayData.pricePerUnit || 0} / ${displayData.unitName || 'unit'}`
                         : displayData.chargeType === 'NONE'
-                        ? `₹${displayData.basePrice || displayData.hourlyPrice || 0} (Fixed)`
-                        : `₹${displayData.hourlyPrice || displayData.basePrice || 0}/hr`}
+                        ? `₹${displayData.basePrice || 0} (Fixed)`
+                        : `₹${displayData.hourlyPrice || 0}/hr`}
                     </p>
                   </div>
-                  {displayData.chargeType === 'PER_HOUR' && (
+                  {(displayData.chargeType || 'PER_HOUR') === 'PER_HOUR' && (
                     <>
                       <div>
                         <p className="text-[10px] font-bold uppercase text-slate-400">Min Hours</p>
-                        <p className="text-sm font-medium text-slate-700">{displayData.minHours ?? 1} hr</p>
+                        <p className="text-sm font-medium text-slate-700">{displayData.minHours ?? 0} hr</p>
                       </div>
                       <div>
                         <p className="text-[10px] font-bold uppercase text-slate-400">Max Hours</p>
-                        <p className="text-sm font-medium text-slate-700">{displayData.maxHours || 24} hrs</p>
+                        <p className="text-sm font-medium text-slate-700">{displayData.maxHours ?? 0} hrs</p>
                       </div>
                     </>
                   )}
@@ -1500,6 +1491,12 @@ function ViewServiceModal({ open, service, onClose }) {
                     <p className="text-[10px] font-bold uppercase text-slate-400">Sort Order</p>
                     <p className="text-sm font-bold text-slate-800">{displayData.sortOrder ?? 0}</p>
                   </div>
+                  {Number(displayData.estimatedDurationMins) > 0 && (
+                    <div>
+                      <p className="text-[10px] font-bold uppercase text-slate-400">Estimated Duration</p>
+                      <p className="text-sm font-bold text-slate-800">{displayData.estimatedDurationMins} mins</p>
+                    </div>
+                  )}
                   <div>
                     <p className="text-[10px] font-bold uppercase text-slate-400">Status</p>
                     <span className={`mt-1 inline-flex rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide ring-1 ${
@@ -2242,11 +2239,7 @@ export function AdminServicesPage() {
                     <td className="px-4 py-3 text-right font-mono text-sm text-slate-700">
                       {(() => {
                         const ct = s.chargeType || 'PER_HOUR';
-                        let displayPrice = ct === 'UNIT_WISE'
-                          ? (s.pricePerUnit || s.basePrice || s.hourlyPrice || 0)
-                          : ct === 'NONE'
-                          ? (s.basePrice || s.hourlyPrice || 0)
-                          : (s.hourlyPrice || s.basePrice || 0);
+                        let displayPrice = getServiceChargePrice(s);
                         let isZonePrice = false;
                         if (zoneFilter !== 'all') {
                           const matchedZone = (s.zones || []).find(z => {

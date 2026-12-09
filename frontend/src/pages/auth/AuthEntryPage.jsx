@@ -368,7 +368,9 @@ export function AuthEntryPage({ authGroup = 'users' }) {
 
   async function handleSendOtp() {
     setBanner(null)
-    setChallengeId(null)
+    if (step !== 'otp') {
+      setChallengeId(null)
+    }
     setOtpHint(null)
     if (!isValidIndianMobile(phone)) {
       setBanner({
@@ -948,13 +950,20 @@ export function AuthEntryPage({ authGroup = 'users' }) {
                         type={showOtp ? 'text' : 'password'}
                         inputMode="numeric"
                         autoComplete={i === 0 ? 'one-time-code' : 'off'}
-                        maxLength={1}
+                        maxLength={i === 0 ? 6 : 1}
                         aria-label={`OTP digit ${i + 1} of 6`}
                         className="min-w-0 flex-1 rounded-2xl border border-slate-100 bg-slate-50 py-4 text-center font-mono text-xl font-bold tabular-nums text-slate-900 outline-none focus:ring-2 focus:ring-brand/25 focus:border-brand/30"
                         value={digit}
                         onPaste={handleOtpPaste}
                         onChange={(e) => {
-                          const d = e.target.value.replace(/\D/g, '').slice(-1)
+                          const rawDigits = e.target.value.replace(/\D/g, '')
+                          if (i === 0 && rawDigits.length > 1) {
+                            setOtpCells(digitsToOtpCells(rawDigits))
+                            clearOtpError()
+                            otpInputRefs.current[Math.min(rawDigits.length, 5)]?.focus()
+                            return
+                          }
+                          const d = rawDigits.slice(-1)
                           const next = [...otpCells]
                           if (d) {
                             next[i] = d
@@ -1042,30 +1051,28 @@ export function AuthEntryPage({ authGroup = 'users' }) {
                   {busy ? 'Verifying…' : mode === 'login' ? 'Verify & login' : 'Verify & continue'}
                   <User className="h-4 w-4" aria-hidden />
                 </AppPrimaryButton>
-                {authGroup === 'users' && (
-                  <div className="mt-3 text-center text-[13px] font-semibold text-slate-500" aria-live="polite">
-                    {resendIn > 0 ? (
-                      <span>
-                        Resend OTP in{' '}
-                        <span className="font-bold tabular-nums text-slate-800">
-                          {Math.floor(resendIn / 60)}:{String(resendIn % 60).padStart(2, '0')}
-                        </span>
+                <div className="mt-3 text-center text-[13px] font-semibold text-slate-500" aria-live="polite">
+                  {resendIn > 0 ? (
+                    <span>
+                      Resend OTP in{' '}
+                      <span className="font-bold tabular-nums text-slate-800">
+                        {Math.floor(resendIn / 60)}:{String(resendIn % 60).padStart(2, '0')}
                       </span>
-                    ) : (
-                      <span>
-                        Didn&apos;t get the code?{' '}
-                        <button
-                          type="button"
-                          disabled={busy}
-                          onClick={() => void handleSendOtp()}
-                          className="font-bold text-brand underline underline-offset-2 hover:opacity-80 disabled:opacity-50"
-                        >
-                          {busy ? 'Sending…' : 'Resend OTP'}
-                        </button>
-                      </span>
-                    )}
-                  </div>
-                )}
+                    </span>
+                  ) : (
+                    <span>
+                      Didn&apos;t get the code?{' '}
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => void handleSendOtp()}
+                        className="font-bold text-brand underline underline-offset-2 hover:opacity-80 disabled:opacity-50"
+                      >
+                        {busy ? 'Sending…' : 'Resend OTP'}
+                      </button>
+                    </span>
+                  )}
+                </div>
                 <button
                   type="button"
                   className="w-full py-3 text-[13px] font-bold text-slate-500 hover:text-slate-800 transition mt-2"

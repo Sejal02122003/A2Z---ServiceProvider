@@ -1,6 +1,7 @@
 import mongoose from 'mongoose'
 import { ServicePackage } from '../models/ServicePackage.js'
 import { LabourService } from '../models/LabourService.js'
+import { resolveServiceChargePrice } from '../utils/serviceCharge.js'
 import { LabourCategory } from '../models/LabourCategory.js'
 import { LabourSubcategory } from '../models/LabourSubcategory.js'
 
@@ -48,7 +49,7 @@ export async function validateAndEnrichInclusions(inclusions, primarySubcategory
     const description = (item.description || service?.description || '').trim()
 
     if (service) {
-      const serviceRate = service.basePrice || service.hourlyPrice || 0
+      const serviceRate = resolveServiceChargePrice(service)
       calculatedOriginalPrice += serviceRate * quantity
       calculatedDuration += (service.estimatedDurationMins || 60) * quantity
       if (!resolvedSubcategoryId && service.subcategoryId) {

@@ -16,7 +16,7 @@ export async function populateLabourCategories(user) {
     },
     {
       path: 'labourProfile.serviceIds',
-      select: 'name slug hourlyPrice subcategoryId isActive',
+      select: 'name slug chargeType unitName pricePerUnit basePrice hourlyPrice minHours maxHours subcategoryId isActive',
     }
   ])
   return user

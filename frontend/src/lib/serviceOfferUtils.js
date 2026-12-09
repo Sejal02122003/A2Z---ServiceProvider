@@ -3,6 +3,24 @@
  */
 
 /**
+ * Resolves the authoritative price for a service strictly from its active chargeType,
+ * without cross-falling back between PER_HOUR, UNIT_WISE, and NONE (Fixed / Flat).
+ * @param {Object | null | undefined} service
+ * @returns {number}
+ */
+export function getServiceChargePrice(service) {
+  if (!service) return 0
+  const chargeType = service.chargeType || 'PER_HOUR'
+  if (chargeType === 'UNIT_WISE') {
+    return Number(service.pricePerUnit ?? 0)
+  }
+  if (chargeType === 'NONE') {
+    return Number(service.basePrice ?? 0)
+  }
+  return Number(service.hourlyPrice ?? 0)
+}
+
+/**
  * Computes discount, discounted price, savings, and display badges for a service.
  * @param {Object} service - Service object from API or database
  * @returns {Object} Computed offer details
@@ -28,26 +46,26 @@ export function getServiceOfferDetails(service) {
   const chargeType = service.chargeType || 'PER_HOUR'
   const unitName = service.unitName || ''
 
-  let originalPrice = 0
-  let unitLabel = ''
+  let originalPrice
+  let unitLabel
   let unitDivider = 1
   let isHalfHour = false
 
   if (chargeType === 'UNIT_WISE') {
-    originalPrice = Number(service.pricePerUnit || service.basePrice || service.hourlyPrice || service.price || 0)
+    originalPrice = Number(service.pricePerUnit ?? 0)
     unitLabel = unitName ? `/${unitName}` : '/unit'
   } else if (chargeType === 'NONE') {
-    originalPrice = Number(service.basePrice || service.hourlyPrice || service.pricePerUnit || service.price || 0)
+    originalPrice = Number(service.basePrice ?? 0)
     unitLabel = ''
   } else {
     // PER_HOUR
-    originalPrice = Number(service.hourlyPrice || service.basePrice || service.pricePerUnit || service.price || 0)
+    originalPrice = Number(service.hourlyPrice ?? 0)
     isHalfHour = service.minHours === 0.5
     unitLabel = isHalfHour ? '/30min' : '/hr'
     unitDivider = isHalfHour ? 2 : 1
   }
 
-  if (!originalPrice) {
+  if (!originalPrice && !service.chargeType) {
     originalPrice = Number(service.price || service.rate || service.amount || 0)
   }
 

@@ -76,10 +76,10 @@ export async function sendOtpSms({ phone, otp, purpose = 'auth' }) {
     return { success: true, queued: true, provider: 'mock' }
   }
 
-  try {
-    const controller = new AbortController()
-    const timeoutId = setTimeout(() => controller.abort(), 8000)
+  const controller = new AbortController()
+  const timeoutId = setTimeout(() => controller.abort(), 8000)
 
+  try {
     let response
     const provider = config.provider
 
@@ -201,8 +201,6 @@ export async function sendOtpSms({ phone, otp, purpose = 'auth' }) {
       }
     }
 
-    clearTimeout(timeoutId)
-
     if (response) {
       const respText = await response.text().catch(() => '')
       let respJson = null
@@ -214,7 +212,22 @@ export async function sendOtpSms({ phone, otp, purpose = 'auth' }) {
 
       if (respJson && respJson.return === false) {
         console.warn(`[SMS] Gateway rejected SMS dispatch to +91${normalizedPhone}: ${respJson.message || respText}`)
-        return { success: false, reason: respJson.message || 'GATEWAY_ERROR', response: respText }
+        return {
+          success: false,
+          reason: respJson.message || 'GATEWAY_ERROR',
+          error: respJson.message || respText,
+          response: respText,
+        }
+      }
+
+      if (!respJson && /^(err|error|invalid|failed|fail)\b|already submitted/i.test(respText.trim())) {
+        console.warn(`[SMS] Gateway returned error text for +91${normalizedPhone}: ${respText}`)
+        return {
+          success: false,
+          reason: 'GATEWAY_ERROR',
+          error: respText.trim(),
+          response: respText,
+        }
       }
 
       if (response.ok || (respJson && respJson.return === true)) {
@@ -224,12 +237,19 @@ export async function sendOtpSms({ phone, otp, purpose = 'auth' }) {
       }
 
       console.warn(`[SMS] Gateway responded with HTTP ${response.status}: ${respText}`)
-      return { success: false, status: response.status, response: respText }
+      return {
+        success: false,
+        status: response.status,
+        error: respText || `SMS gateway responded with HTTP ${response.status}`,
+        response: respText,
+      }
     }
 
-    return { success: false, reason: 'NO_RESPONSE' }
+    return { success: false, reason: 'NO_RESPONSE', error: 'No response from SMS gateway' }
   } catch (err) {
     console.error(`[SMS_ERROR] Failed to send SMS to +91${normalizedPhone}:`, err.message)
     return { success: false, error: err.message }
+  } finally {
+    clearTimeout(timeoutId)
   }
 }

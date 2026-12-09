@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useBranding } from '../../context/BrandingContext.jsx'
+import { getServiceChargePrice } from '../../lib/serviceOfferUtils.js'
 import { useNavigate } from 'react-router-dom'
 import { motion, AnimatePresence } from 'framer-motion'
 import { useDispatch } from 'react-redux'
@@ -494,11 +495,12 @@ export function PartnerOnboardingStepper({ onFinish }) {
           if (selectedSubcategoryIds.includes(String(subcat._id))) {
             if (Array.isArray(subcat.services) && subcat.services.length > 0) {
               subcat.services.forEach((s) => {
+                const svcPrice = getServiceChargePrice(s)
                 services.push({
                   serviceId: String(s._id),
                   subcategoryId: String(subcat._id),
-                  minPrice: s.hourlyPrice || 0,
-                  maxPrice: s.hourlyPrice || 0,
+                  minPrice: svcPrice,
+                  maxPrice: svcPrice,
                 })
               })
             } else {

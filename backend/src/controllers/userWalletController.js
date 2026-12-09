@@ -2,6 +2,7 @@ import { asyncHandler } from '../utils/asyncHandler.js'
 import { HTTP_STATUS, sendError, sendSuccess } from '../utils/apiResponse.js'
 import { Wallet } from '../models/Wallet.js'
 import { WalletTransaction } from '../models/WalletTransaction.js'
+import { resolveServiceChargePrice } from '../utils/serviceCharge.js'
 import {
   getWalletSettings,
   getOrCreateUserWallet,
@@ -183,7 +184,7 @@ export const calculateCheckoutWallet = asyncHandler(async (req, res) => {
     if (!service) {
       return sendError(res, { message: 'Service not found', statusCode: HTTP_STATUS.NOT_FOUND })
     }
-    const basePrice = Number(service.hourlyPrice || service.basePrice || service.pricePerUnit || 0)
+    const basePrice = resolveServiceChargePrice(service)
     const { SystemSetting } = await import('../models/SystemSetting.js')
     const { computeBookingCharges, resolveCategoryGstPercentage } = await import('../utils/chargeCalculator.js')
     const settings = await SystemSetting.findOne({ configKey: 'master_config' })

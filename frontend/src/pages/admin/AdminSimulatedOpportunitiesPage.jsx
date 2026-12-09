@@ -28,6 +28,7 @@ import {
   X,
   Edit2,
 } from 'lucide-react'
+import { getServiceChargePrice } from '../../lib/serviceOfferUtils.js'
 import { simulatedOpportunitiesApi } from '../../api/simulatedOpportunitiesApi.js'
 import { fetchAdminLabourCategoryTree } from '../../api/adminLabourCategoriesApi.js'
 import { adminZonesApi } from '../../api/adminZonesApi.js'
@@ -180,7 +181,7 @@ export function AdminSimulatedOpportunitiesPage() {
             name: s.name,
             subcategoryId: sc._id,
             subcategoryName: sc.name,
-            basePrice: s.basePrice || s.pricePerUnit || s.hourlyPrice || 0,
+            basePrice: getServiceChargePrice(s),
           })
         }
       }

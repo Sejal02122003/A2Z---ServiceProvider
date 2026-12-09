@@ -46,6 +46,7 @@ export const listGrouped = asyncHandler(async (req, res) => {
       { zones: { $exists: false } },
       { basePrice: { $gt: 0 } },
       { hourlyPrice: { $gt: 0 } },
+      { pricePerUnit: { $gt: 0 } },
     ]
   }
   
@@ -59,23 +60,19 @@ export const listGrouped = asyncHandler(async (req, res) => {
     if (Array.isArray(s.subServices)) {
       s.subServices.sort((a, b) => (Number(a.sortOrder) || 0) - (Number(b.sortOrder) || 0))
     }
-    const effectivePrice = Number(s.hourlyPrice || s.basePrice || s.pricePerUnit || 0)
     if (userZoneId && s.zones && s.zones.length > 0) {
       const zonePricing = s.zones.find(z => String(z.zone) === userZoneId)
       if (zonePricing && typeof zonePricing.price === 'number' && Number(zonePricing.price) > 0) {
-        s.hourlyPrice = Number(zonePricing.price)
-        s.basePrice = Number(zonePricing.price)
-      } else {
-        if (!s.hourlyPrice && effectivePrice) s.hourlyPrice = effectivePrice
-        if (!s.basePrice && effectivePrice) s.basePrice = effectivePrice
+        const zp = Number(zonePricing.price)
+        if (s.chargeType === 'UNIT_WISE') {
+          s.pricePerUnit = zp
+        } else if (s.chargeType === 'NONE') {
+          s.basePrice = zp
+        } else {
+          s.hourlyPrice = zp
+        }
       }
-    } else {
-      if (!s.hourlyPrice && effectivePrice) s.hourlyPrice = effectivePrice
-      if (!s.basePrice && effectivePrice) s.basePrice = effectivePrice
     }
-
-    if ((!s.hourlyPrice || s.hourlyPrice <= 0) && effectivePrice > 0) s.hourlyPrice = effectivePrice
-    if ((!s.basePrice || s.basePrice <= 0) && effectivePrice > 0) s.basePrice = effectivePrice
 
     const k = String(s.subcategoryId)
     if (!servicesBySubcat.has(k)) servicesBySubcat.set(k, [])

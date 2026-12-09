@@ -21,6 +21,7 @@ import {
   DollarSign,
   ChevronDown,
 } from 'lucide-react'
+import { getServiceChargePrice } from '../../lib/serviceOfferUtils.js'
 import {
   fetchAdminPackages,
   fetchAdminPackageDetails,
@@ -118,7 +119,7 @@ export function AdminPackagesPage() {
                     categoryName: c.name,
                     subcategoryId: String(sc._id),
                     subcategoryName: sc.name,
-                    basePrice: srv.basePrice || srv.hourlyPrice || 0,
+                    basePrice: getServiceChargePrice(srv),
                     isActive: srv.isActive,
                   })
                 })

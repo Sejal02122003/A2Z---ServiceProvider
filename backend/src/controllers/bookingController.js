@@ -29,6 +29,11 @@ import { getMultipleLaboursStats } from '../services/labourStatsService.js'
 import { queueReferralCheck } from '../services/referralService.js'
 import { providerIdsOf } from '../utils/referralRules.js'
 import { getSpecialOfferEligibilityForUser } from '../services/specialOfferService.js'
+import {
+  resolveServiceChargePrice,
+  isHourlyChargeService,
+  resolveServiceBillingHours,
+} from '../utils/serviceCharge.js'
 
 /** How this user relates to the booking: 'PROVIDER' (doing the job), 'ADMIN' or 'CUSTOMER' */
 function bookingActorRole(booking, user) {
@@ -239,7 +244,7 @@ export const calculateBill = asyncHandler(async (req, res) => {
     let name = ''
     let categoryId = null
     if (service) {
-      const serviceFallbackPrice = Number(service.hourlyPrice || service.basePrice || service.pricePerUnit || 0)
+      const serviceFallbackPrice = resolveServiceChargePrice(service)
       let hasExplicitSubDiscount = false
       if (ssId && Array.isArray(service.subServices)) {
         const foundSub = service.subServices.find(ss => String(ss._id) === String(ssId))
@@ -330,6 +335,11 @@ export const calculateBill = asyncHandler(async (req, res) => {
       categoryId,
       subcategoryId: service?.subcategoryId,
       iconUrl: service?.iconUrl,
+      chargeType: service?.chargeType || 'PER_HOUR',
+      unitName: service?.unitName || '',
+      minHours: Number(service?.minHours) || 0,
+      maxHours: Number(service?.maxHours) || 0,
+      service,
       estimatedDurationMins: (() => {
         const subDuration = ssId && Array.isArray(service?.subServices)
           ? service.subServices.find(ss => String(ss._id) === String(ssId))?.estimatedDurationMins
@@ -359,13 +369,31 @@ export const calculateBill = asyncHandler(async (req, res) => {
 
   for (const item of servicesToCalculate) {
     if (!item.serviceId) continue
-    const itemHours = Number(item.hours) || hours || 1
+    const rawItemHours = Number(item.hours) || hours || 1
     const itemQty = Number(item.quantity) || 1
-    const { hourlyRate, originalHourlyRate, discountType, discountValue, offerBadge, name, categoryId, subcategoryId, iconUrl, estimatedDurationMins: resolvedDurationMins, error } = await resolveHourlyRate(item.serviceId, item.subServiceId)
+    const {
+      hourlyRate,
+      originalHourlyRate,
+      discountType,
+      discountValue,
+      offerBadge,
+      name,
+      categoryId,
+      subcategoryId,
+      iconUrl,
+      chargeType,
+      unitName,
+      service: resolvedServiceDoc,
+      estimatedDurationMins: resolvedDurationMins,
+      error,
+    } = await resolveHourlyRate(item.serviceId, item.subServiceId)
     if (error) return sendError(res, { message: error, statusCode: HTTP_STATUS.NOT_FOUND })
 
     if (!primaryCategoryId && categoryId) primaryCategoryId = categoryId
 
+    const itemHours = resolvedServiceDoc
+      ? resolveServiceBillingHours(resolvedServiceDoc, rawItemHours)
+      : rawItemHours
     const rawItemDuration = Number(item.estimatedDurationMins) > 0
       ? Number(item.estimatedDurationMins)
       : (Number(resolvedDurationMins) > 0 ? Number(resolvedDurationMins) : null)
@@ -397,6 +425,8 @@ export const calculateBill = asyncHandler(async (req, res) => {
       subServiceId: item.subServiceId || undefined,
       name,
       iconUrl,
+      chargeType,
+      unitName,
       originalHourlyRate: originalHourlyRate || hourlyRate,
       hourlyRate,
       discountType,
@@ -418,8 +448,8 @@ export const calculateBill = asyncHandler(async (req, res) => {
 
   // Calculate Subtotal (Hourly Rate * Hours * Quantity)
   let maxHourDiscount = 0
-
-  if (hours >= 8 && settings.maxHourDiscountPercentage > 0 && !isMultiService) {
+  const hasHourlyBreakdownItem = breakdown.some((b) => b.chargeType === 'PER_HOUR')
+  if (hasHourlyBreakdownItem && hours >= 8 && settings.maxHourDiscountPercentage > 0 && !isMultiService) {
     maxHourDiscount = (subTotal * settings.maxHourDiscountPercentage) / 100
   }
 
@@ -644,7 +674,7 @@ export const createBooking = asyncHandler(async (req, res) => {
         }
       }
 
-      const srvFallback = Number(srv.hourlyPrice || srv.basePrice || srv.pricePerUnit || 0)
+      const srvFallback = resolveServiceChargePrice(srv)
       let baseRate = subServiceOrigPrice || (subServicePrice !== null ? subServicePrice : srvFallback)
 
       if (matchingZone && srv.zones && srv.zones.length > 0 && !itm.subServiceId) {
@@ -669,7 +699,7 @@ export const createBooking = asyncHandler(async (req, res) => {
       if (!unitPrice || unitPrice <= 0) unitPrice = baseRate
 
       const itemQty = Number(itm.quantity) || 1
-      const itemHours = Number(itm.hours) || hours || 1
+      const itemHours = resolveServiceBillingHours(srv, Number(itm.hours) || hours || 1)
       const itemUnitDuration = Number(subServiceDoc?.estimatedDurationMins || srv.estimatedDurationMins || itm.estimatedDurationMins || 45)
       const itemTotalDuration = itemUnitDuration * itemQty
       computedTotalDurationMins = (computedTotalDurationMins === 60 && processedItems.length === 0 ? 0 : computedTotalDurationMins) + itemTotalDuration
@@ -847,7 +877,7 @@ export const createBooking = asyncHandler(async (req, res) => {
       let hrRate = 0
       const srv = await LabourService.findById(sId)
       if (srv) {
-        const srvFallback = Number(srv.hourlyPrice || srv.basePrice || srv.pricePerUnit || 0)
+        const srvFallback = resolveServiceChargePrice(srv)
         let baseRate = srvFallback
         if (ssId && Array.isArray(srv.subServices)) {
           const foundSub = srv.subServices.find(ss => String(ss._id) === String(ssId))
@@ -856,7 +886,7 @@ export const createBooking = asyncHandler(async (req, res) => {
             const subOrig = Number(foundSub.originalPrice) || 0
             if (subOrig > subPrice) {
               // Special offer only applies on eligible first-N orders; fall back to regular originalPrice otherwise
-              return specialOfferEligibility.isEligible ? subPrice : subOrig
+              return { rate: specialOfferEligibility.isEligible ? subPrice : subOrig, service: srv }
             }
             baseRate = subPrice
           } else {
@@ -884,24 +914,28 @@ export const createBooking = asyncHandler(async (req, res) => {
           hrRate = baseRate
         }
       }
-      return hrRate
+      return { rate: hrRate, service: srv }
     }
 
+    let hasHourlyItem = false
     if (contractorInfo && contractorInfo.services && contractorInfo.services.length > 0) {
       let contractorDuration = 0
       for (const item of contractorInfo.services) {
-        const hrRate = await resolveHourlyRate(item.serviceId)
-        item.price = hrRate // Store the unit hourly rate
-        subTotal += hrRate * hours * (item.quantity || 1)
-        const srvDoc = await LabourService.findById(item.serviceId).select('estimatedDurationMins').lean()
+        const { rate: hrRate, service: srvDoc } = await resolveHourlyRate(item.serviceId)
+        if (isHourlyChargeService(srvDoc)) hasHourlyItem = true
+        const itemBillingHours = resolveServiceBillingHours(srvDoc, hours)
+        item.price = hrRate // Store the unit rate
+        subTotal += hrRate * itemBillingHours * (item.quantity || 1)
         contractorDuration += Number(srvDoc?.estimatedDurationMins || 60) * (item.quantity || 1)
       }
       totalQuantity = contractorInfo.services.reduce((acc, curr) => acc + (curr.quantity || 1), 0)
       computedTotalDurationMins = contractorDuration || (hours * 60)
       bookingHours = Math.max(0.5, parseFloat((computedTotalDurationMins / 60).toFixed(1)))
     } else {
-      const hrRate = await resolveHourlyRate(serviceId)
-      subTotal = hrRate * hours * quantity
+      const { rate: hrRate, service: resolvedSvc } = await resolveHourlyRate(serviceId)
+      hasHourlyItem = isHourlyChargeService(resolvedSvc || service)
+      const effectiveHours = resolveServiceBillingHours(resolvedSvc || service, hours)
+      subTotal = hrRate * effectiveHours * quantity
       totalQuantity = quantity
       // A chosen sub-service has its own duration (e.g. 30 min); only fall back to the parent service
       const chosenSub = req.body.subServiceId && Array.isArray(service.subServices)
@@ -909,10 +943,12 @@ export const createBooking = asyncHandler(async (req, res) => {
         : null
       const srvUnitDuration = Number(chosenSub?.estimatedDurationMins || service.estimatedDurationMins || 60)
       computedTotalDurationMins = srvUnitDuration * (Number(quantity) || 1)
-      bookingHours = Math.max(0.5, parseFloat((computedTotalDurationMins / 60).toFixed(1)))
+      bookingHours = isHourlyChargeService(resolvedSvc || service)
+        ? effectiveHours
+        : Math.max(0.5, parseFloat((computedTotalDurationMins / 60).toFixed(1)))
     }
 
-    if (hours >= 8 && settings?.maxHourDiscountPercentage > 0) {
+    if (hasHourlyItem && hours >= 8 && settings?.maxHourDiscountPercentage > 0) {
       maxHourDiscount = (subTotal * settings.maxHourDiscountPercentage) / 100
     }
   }
@@ -1386,7 +1422,7 @@ export const getMyBookings = asyncHandler(async (req, res) => {
     // Recover display amount if booking was stored with 0 totalAmount
     if ((!b.totalAmount || Number(b.totalAmount) <= 0) && b.serviceId) {
       const srv = b.serviceId
-      const base = Number(srv.hourlyPrice || srv.basePrice || srv.pricePerUnit || 0)
+      const base = resolveServiceChargePrice(srv)
       if (base > 0) {
         const discVal = Number(srv.discountValue || 0)
         let discounted = base
@@ -1397,7 +1433,8 @@ export const getMyBookings = asyncHandler(async (req, res) => {
             discounted = Math.max(0, base - discVal)
           }
         }
-        b.basePrice = discounted * (b.hours || 1) * (b.quantity || 1)
+        const effectiveHrs = isHourlyChargeService(srv) ? (b.hours || 1) : 1
+        b.basePrice = discounted * effectiveHrs * (b.quantity || 1)
         b.totalAmount = b.basePrice + Number(b.platformFee || 0) + Number(b.taxes || 0) + Number(b.userCommissionAmount || 0)
       }
     }

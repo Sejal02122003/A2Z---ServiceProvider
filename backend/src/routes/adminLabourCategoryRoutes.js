@@ -1,4 +1,4 @@
-﻿import { Router } from 'express'
+import { Router } from 'express'
 import { body, param } from 'express-validator'
 import { protect, restrictTo } from '../middleware/auth.js'
 import { validateRequest } from '../middleware/validateRequest.js'
@@ -127,7 +127,7 @@ router.post(
     body('basePrice').optional().isNumeric().withMessage('Base price must be a number'),
     body('hourlyPrice').optional().isNumeric().withMessage('Hourly price must be a number'),
     body('minHours').optional().isFloat({ min: 0 }),
-    body('maxHours').optional().isInt({ min: 0 }),
+    body('maxHours').optional().isFloat({ min: 0 }),
     body('discountType').optional().isIn(['FIXED', 'PERCENTAGE']),
     body('discountValue').optional().isNumeric(),
     body('isAllZones').optional().isBoolean(),
@@ -135,7 +135,7 @@ router.post(
     body('zones.*.zone').optional().isMongoId(),
     body('zones.*.price').optional().isNumeric(),
     body('isActive').optional().isBoolean(),
-    body('estimatedDurationMins').optional({ nullable: true, checkFalsy: true }).isInt({ min: 1 }),
+    body('estimatedDurationMins').optional({ nullable: true, checkFalsy: true }).isInt({ min: 0 }),
     body('iconUrl').optional().isString(),
   ],
   validateRequest,
@@ -159,7 +159,7 @@ router.patch(
     body('basePrice').optional().isNumeric(),
     body('hourlyPrice').optional().isNumeric(),
     body('minHours').optional().isFloat({ min: 0 }),
-    body('maxHours').optional().isInt({ min: 0 }),
+    body('maxHours').optional().isFloat({ min: 0 }),
     body('discountType').optional().isIn(['FIXED', 'PERCENTAGE']),
     body('discountValue').optional().isNumeric(),
     body('isAllZones').optional().isBoolean(),
@@ -167,7 +167,7 @@ router.patch(
     body('zones.*.zone').optional().isMongoId(),
     body('zones.*.price').optional().isNumeric(),
     body('isActive').optional().isBoolean(),
-    body('estimatedDurationMins').optional({ nullable: true, checkFalsy: true }).isInt({ min: 1 }),
+    body('estimatedDurationMins').optional({ nullable: true, checkFalsy: true }).isInt({ min: 0 }),
     body('iconUrl').optional().isString(),
   ],
   validateRequest,
