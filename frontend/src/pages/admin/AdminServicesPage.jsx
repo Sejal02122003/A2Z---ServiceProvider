@@ -124,7 +124,7 @@ function AddServiceModal({ open, subcategories, activeZones = [], onClose, onSav
         pricePerUnit: resolvedPricePerUnit,
         basePrice: resolvedBasePrice,
         hourlyPrice: resolvedHourlyPrice,
-        minHours: chargeType === 'PER_HOUR' ? (parseFloat(minHours) || 0.5) : 1,
+        minHours: chargeType === 'PER_HOUR' ? (Number.isNaN(parseFloat(minHours)) ? 0.5 : parseFloat(minHours)) : 1,
         maxHours: chargeType === 'PER_HOUR' ? Number(maxHours || 24) : 24,
         discountType,
         discountValue: Number(discountValue),
@@ -320,10 +320,13 @@ function AddServiceModal({ open, subcategories, activeZones = [], onClose, onSav
                   <label className="mb-1 block text-[11px] font-bold uppercase text-slate-500">Min Hours <span className="normal-case font-normal text-slate-400">(0.5 = 30 min)</span></label>
                   <input
                     type="number"
-                    min="0.5"
+                    min="0"
                     step="0.5"
                     value={minHours}
-                    onChange={(e) => setMinHours(parseFloat(e.target.value) || 0.5)}
+                    onChange={(e) => {
+                      const v = parseFloat(e.target.value)
+                      setMinHours(Number.isNaN(v) ? 0 : v)
+                    }}
                     className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-brand/35"
                   />
                 </div>
@@ -805,7 +808,7 @@ function EditServiceModal({ open, service, subcategories, activeZones = [], onCl
         pricePerUnit: resolvedPricePerUnit,
         basePrice: resolvedBasePrice,
         hourlyPrice: resolvedHourlyPrice,
-        minHours: chargeType === 'PER_HOUR' ? (parseFloat(minHours) || 0.5) : 1,
+        minHours: chargeType === 'PER_HOUR' ? (Number.isNaN(parseFloat(minHours)) ? 0.5 : parseFloat(minHours)) : 1,
         maxHours: chargeType === 'PER_HOUR' ? Number(maxHours || 24) : 24,
         discountType,
         discountValue: Number(discountValue),
@@ -1002,10 +1005,13 @@ function EditServiceModal({ open, service, subcategories, activeZones = [], onCl
                   <label className="mb-1 block text-[11px] font-bold uppercase text-slate-500">Min Hours <span className="normal-case font-normal text-slate-400">(0.5 = 30 min)</span></label>
                   <input
                     type="number"
-                    min="0.5"
+                    min="0"
                     step="0.5"
                     value={minHours}
-                    onChange={(e) => setMinHours(parseFloat(e.target.value) || 0.5)}
+                    onChange={(e) => {
+                      const v = parseFloat(e.target.value)
+                      setMinHours(Number.isNaN(v) ? 0 : v)
+                    }}
                     className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-brand/35"
                   />
                 </div>
@@ -1464,7 +1470,7 @@ function ViewServiceModal({ open, service, onClose }) {
                     <>
                       <div>
                         <p className="text-[10px] font-bold uppercase text-slate-400">Min Hours</p>
-                        <p className="text-sm font-medium text-slate-700">{displayData.minHours || 1} hr</p>
+                        <p className="text-sm font-medium text-slate-700">{displayData.minHours ?? 1} hr</p>
                       </div>
                       <div>
                         <p className="text-[10px] font-bold uppercase text-slate-400">Max Hours</p>
