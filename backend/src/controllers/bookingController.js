@@ -330,11 +330,14 @@ export const calculateBill = asyncHandler(async (req, res) => {
       categoryId,
       subcategoryId: service?.subcategoryId,
       iconUrl: service?.iconUrl,
-      estimatedDurationMins: Number(
-        (ssId && Array.isArray(service?.subServices) && service.subServices.find(ss => String(ss._id) === String(ssId))?.estimatedDurationMins) ||
-        service?.estimatedDurationMins ||
-        60
-      ),
+      estimatedDurationMins: (() => {
+        const subDuration = ssId && Array.isArray(service?.subServices)
+          ? service.subServices.find(ss => String(ss._id) === String(ssId))?.estimatedDurationMins
+          : null
+        if (Number(subDuration) > 0) return Number(subDuration)
+        if (Number(service?.estimatedDurationMins) > 0) return Number(service.estimatedDurationMins)
+        return null
+      })(),
     }
   }
 
@@ -363,7 +366,11 @@ export const calculateBill = asyncHandler(async (req, res) => {
 
     if (!primaryCategoryId && categoryId) primaryCategoryId = categoryId
 
-    const itemUnitDuration = Number(item.estimatedDurationMins || resolvedDurationMins || 45)
+    const rawItemDuration = Number(item.estimatedDurationMins) > 0
+      ? Number(item.estimatedDurationMins)
+      : (Number(resolvedDurationMins) > 0 ? Number(resolvedDurationMins) : null)
+    const itemDurationIsSet = rawItemDuration != null
+    const itemUnitDuration = rawItemDuration || 45
     const itemTotalDuration = itemUnitDuration * itemQty
     totalDurationMins += itemTotalDuration
 
@@ -398,6 +405,7 @@ export const calculateBill = asyncHandler(async (req, res) => {
       hours: itemHours,
       quantity: itemQty,
       estimatedDurationMins: itemUnitDuration,
+      durationIsSet: itemDurationIsSet,
       totalDurationMins: itemTotalDuration,
       formattedDuration: formatDurationHuman(itemTotalDuration),
       subTotal: itemTotal,
@@ -488,6 +496,7 @@ export const calculateBill = asyncHandler(async (req, res) => {
       totalDurationMins,
       formattedDuration: formatDurationHuman(totalDurationMins),
       estimatedDurationMins: totalDurationMins,
+      hasSetDuration: breakdown.some((b) => b.durationIsSet),
       totalQuantity: servicesToCalculate.reduce((acc, it) => acc + (Number(it.quantity) || 1), 0),
       commissionAmount, // Provider-side commission preview
       laborShare,

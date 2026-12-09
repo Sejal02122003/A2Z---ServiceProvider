@@ -112,7 +112,11 @@ export function BookingCartProvider({ children }) {
           offerBadge: service.offerBadge || '',
           quantity: options.quantity || 1,
           hours: options.hours || 1,
-          estimatedDurationMins: subService?.estimatedDurationMins || service.estimatedDurationMins || 60,
+          estimatedDurationMins: Number(subService?.estimatedDurationMins) > 0
+            ? Number(subService.estimatedDurationMins)
+            : Number(service.estimatedDurationMins) > 0
+              ? Number(service.estimatedDurationMins)
+              : null,
           description: subService?.description || service.description || '',
           inclusions: service.inclusions || [],
           exclusions: service.exclusions || [],
@@ -153,9 +157,13 @@ export function BookingCartProvider({ children }) {
     return cartItems.reduce((acc, curr) => acc + (curr.price || 0) * (curr.quantity || 1), 0)
   }, [cartItems])
 
+  const cartHasSetDuration = useMemo(() => {
+    return cartItems.some((it) => Number(it.estimatedDurationMins) > 0)
+  }, [cartItems])
+
   const cartTotalDurationMins = useMemo(() => {
     return cartItems.reduce((acc, curr) => {
-      const unitDuration = Number(curr.estimatedDurationMins) || 45
+      const unitDuration = Number(curr.estimatedDurationMins) || 0
       const qty = Number(curr.quantity) || 1
       return acc + (unitDuration * qty)
     }, 0)
@@ -167,6 +175,7 @@ export function BookingCartProvider({ children }) {
       cartCount,
       cartSubtotal,
       cartTotalDurationMins,
+      cartHasSetDuration,
       addToCart,
       removeFromCart,
       updateQuantity,
@@ -179,6 +188,7 @@ export function BookingCartProvider({ children }) {
       cartCount,
       cartSubtotal,
       cartTotalDurationMins,
+      cartHasSetDuration,
       addToCart,
       removeFromCart,
       updateQuantity,
