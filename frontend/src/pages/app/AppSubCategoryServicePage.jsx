@@ -30,7 +30,6 @@ function getServiceDisplayDuration(service) {
   }
   const mins = Number(service.estimatedDurationMins) || 0
   if (mins > 0) return `${mins} mins`
-  if (service.minHours) return `${Number(service.minHours) * 60} mins`
   return null
 }
 
