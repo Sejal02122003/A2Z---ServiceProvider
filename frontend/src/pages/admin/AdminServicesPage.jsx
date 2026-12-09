@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, useMemo } from 'react'
+﻿import { useCallback, useEffect, useState, useMemo } from 'react'
 import { Link } from 'react-router-dom'
 import { motion, useReducedMotion } from 'framer-motion'
 import { Plus, Search, RefreshCw, Edit2, Trash2, Wrench, Eye, X, AlertTriangle, Package, Flame } from 'lucide-react'
@@ -700,6 +700,8 @@ function EditServiceModal({ open, service, subcategories, activeZones = [], onCl
   const [subcategoryId, setSubcategoryId] = useState('')
   const [description, setDescription] = useState('')
   const [chargeType, setChargeType] = useState('PER_HOUR')
+  const [originalChargeType, setOriginalChargeType] = useState('PER_HOUR')
+  const [confirmChargeTypeSwitch, setConfirmChargeTypeSwitch] = useState(false)
   const [unitName, setUnitName] = useState('')
   const [pricePerUnit, setPricePerUnit] = useState(0)
   const [basePrice, setBasePrice] = useState(0)
@@ -729,6 +731,8 @@ function EditServiceModal({ open, service, subcategories, activeZones = [], onCl
       setSubcategoryId(initSubcatId)
       setDescription(service.description || '')
       setChargeType(service.chargeType || 'PER_HOUR')
+      setOriginalChargeType(service.chargeType || 'PER_HOUR')
+      setConfirmChargeTypeSwitch(false)
       setUnitName(service.unitName || '')
       setPricePerUnit(service.pricePerUnit ?? service.basePrice ?? 0)
       setBasePrice(service.basePrice ?? service.hourlyPrice ?? 0)
@@ -755,6 +759,8 @@ function EditServiceModal({ open, service, subcategories, activeZones = [], onCl
 
   if (!open || !service) return null
 
+  const CHARGE_TYPE_LABELS = { PER_HOUR: 'Per Hour', UNIT_WISE: 'Unit Wise', NONE: 'Fixed / Flat' }
+
   async function handleFilePick(e) {
     const file = e.target.files?.[0]
     if (!file) return
@@ -779,6 +785,11 @@ function EditServiceModal({ open, service, subcategories, activeZones = [], onCl
     e.preventDefault()
     if (!name.trim() || !subcategoryId) {
       setError('Name and sub-category are required.')
+      return
+    }
+    if (chargeType !== originalChargeType && !confirmChargeTypeSwitch) {
+      setConfirmChargeTypeSwitch(true)
+      setError(`You're switching the pricing model from ${CHARGE_TYPE_LABELS[originalChargeType] || originalChargeType} to ${CHARGE_TYPE_LABELS[chargeType] || chargeType}. The old price will no longer apply — double-check the price below, then click Save Changes again to confirm.`)
       return
     }
     setError('')
@@ -950,7 +961,7 @@ function EditServiceModal({ open, service, subcategories, activeZones = [], onCl
               <div className="grid grid-cols-3 gap-2">
                 <button
                   type="button"
-                  onClick={() => setChargeType('PER_HOUR')}
+                  onClick={() => { setChargeType('PER_HOUR'); setConfirmChargeTypeSwitch(false); setError('') }}
                   className={`flex flex-col items-center justify-center gap-1 rounded-xl border p-2.5 text-center transition ${
                     chargeType === 'PER_HOUR'
                       ? 'border-brand bg-brand/5 text-brand ring-2 ring-brand/20 font-bold'
@@ -962,7 +973,7 @@ function EditServiceModal({ open, service, subcategories, activeZones = [], onCl
                 </button>
                 <button
                   type="button"
-                  onClick={() => setChargeType('UNIT_WISE')}
+                  onClick={() => { setChargeType('UNIT_WISE'); setConfirmChargeTypeSwitch(false); setError('') }}
                   className={`flex flex-col items-center justify-center gap-1 rounded-xl border p-2.5 text-center transition ${
                     chargeType === 'UNIT_WISE'
                       ? 'border-brand bg-brand/5 text-brand ring-2 ring-brand/20 font-bold'
@@ -974,7 +985,7 @@ function EditServiceModal({ open, service, subcategories, activeZones = [], onCl
                 </button>
                 <button
                   type="button"
-                  onClick={() => setChargeType('NONE')}
+                  onClick={() => { setChargeType('NONE'); setConfirmChargeTypeSwitch(false); setError('') }}
                   className={`flex flex-col items-center justify-center gap-1 rounded-xl border p-2.5 text-center transition ${
                     chargeType === 'NONE'
                       ? 'border-brand bg-brand/5 text-brand ring-2 ring-brand/20 font-bold'
@@ -985,6 +996,11 @@ function EditServiceModal({ open, service, subcategories, activeZones = [], onCl
                   <span className="text-xs font-bold">Fixed / Flat</span>
                 </button>
               </div>
+              {chargeType !== originalChargeType && (
+                <p className="mt-2 rounded-lg bg-amber-50 border border-amber-200 px-2.5 py-1.5 text-[11px] font-semibold text-amber-800">
+                  ⚠️ Pricing model changed from {CHARGE_TYPE_LABELS[originalChargeType] || originalChargeType} to {CHARGE_TYPE_LABELS[chargeType] || chargeType}. The old price won't be used — set the correct price below.
+                </p>
+              )}
             </div>
 
             {/* Dynamic Charge Inputs */}
