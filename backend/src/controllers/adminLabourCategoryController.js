@@ -365,7 +365,6 @@ export const createService = asyncHandler(async (req, res) => {
     }
     image = normalized
   }
-  const effectiveVal = Number(basePrice || hourlyPrice || pricePerUnit || 0)
   const normalizedSubServices = Array.isArray(subServices)
     ? subServices
         .filter(ss => ss && typeof ss.name === 'string' && ss.name.trim())
@@ -398,13 +397,13 @@ export const createService = asyncHandler(async (req, res) => {
     subcategoryId: subcat._id,
     name: name.trim(),
     description,
-    basePrice: Number(basePrice || effectiveVal),
+    basePrice: Number(basePrice || 0),
     estimatedDurationMins: estimatedDurationMins != null && estimatedDurationMins !== '' ? Number(estimatedDurationMins) : null,
     iconUrl: image,
     chargeType: ['PER_HOUR', 'UNIT_WISE', 'NONE'].includes(chargeType) ? chargeType : 'PER_HOUR',
     unitName: String(unitName || '').trim(),
     pricePerUnit: Number(pricePerUnit || 0),
-    hourlyPrice: Number(hourlyPrice || effectiveVal),
+    hourlyPrice: Number(hourlyPrice || 0),
     minHours: Number(minHours),
     maxHours: Number(maxHours),
     discountType,
@@ -487,8 +486,6 @@ export const patchService = asyncHandler(async (req, res) => {
   if (pricePerUnit != null) s.pricePerUnit = Number(pricePerUnit)
   if (basePrice != null) s.basePrice = Number(basePrice)
   if (hourlyPrice != null) s.hourlyPrice = Number(hourlyPrice)
-  if (!s.hourlyPrice && s.basePrice) s.hourlyPrice = s.basePrice
-  if (!s.basePrice && s.hourlyPrice) s.basePrice = s.hourlyPrice
   if (minHours != null) s.minHours = Number(minHours)
   if (maxHours != null) s.maxHours = Number(maxHours)
   if (discountType != null) s.discountType = discountType
