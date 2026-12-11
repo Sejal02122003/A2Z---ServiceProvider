@@ -1454,6 +1454,71 @@ export function IndividualBookingFlowPage() {
       )
     }
 
+    // Deferred scheduled booking: still sitting in CREATED, not yet broadcast to providers (the admin's
+    // broadcastLeadMinutes window hasn't opened yet). Show a calm "waiting" screen instead of the live
+    // "Matching service provider" radar, which would otherwise spin indefinitely with nothing happening.
+    const isDeferredScheduledWaiting =
+      draft.bookingType === 'scheduled' &&
+      (activeBooking?.status || '').toUpperCase() === 'CREATED'
+
+    if (isDeferredScheduledWaiting) {
+      return (
+        <div className="space-y-4 pb-8">
+          <AppStackScreenHeader title="Booking scheduled" onBack={() => {
+            clearBookingDraft()
+            navigate('/user', { replace: true })
+          }} />
+          <GlassPanel className="p-6 text-center">
+            <Clock className="mx-auto h-16 w-16 text-blue-600" aria-hidden />
+            <p className="mt-4 text-lg font-black text-slate-900">Your job is scheduled!</p>
+            <p className="mt-2 text-sm font-medium text-slate-600">
+              We'll start matching you with a nearby service provider closer to your scheduled time. You'll get a notification the moment one accepts.
+            </p>
+            <div className="mt-4 text-left rounded-xl bg-slate-50 border border-slate-100 p-4 space-y-2">
+              <div className="flex justify-between text-sm">
+                <span className="text-slate-500 font-semibold">Date</span>
+                <span className="text-slate-900 font-bold">{draft.serviceDate ? new Date(draft.serviceDate).toLocaleDateString() : '-'}</span>
+              </div>
+              <div className="flex justify-between text-sm">
+                <span className="text-slate-500 font-semibold">Time</span>
+                <span className="text-slate-900 font-bold">{draft.timeSlot || '-'}</span>
+              </div>
+            </div>
+            <motion.div className="mt-6 flex flex-col gap-2">
+              <AppButton type="button" variant="secondary" onClick={() => { window.scrollTo(0, 0); navigate('/user/my-bookings') }}>
+                View My Bookings
+              </AppButton>
+              <button
+                type="button"
+                onClick={() => {
+                  if (activeBooking && activeBooking._id) {
+                    setCancelModalOpen(true)
+                  } else {
+                    clearBookingDraft()
+                    navigate('/user', { replace: true })
+                  }
+                }}
+                className="w-full rounded-2xl border border-rose-200 bg-rose-50/80 py-3.5 px-4 text-sm font-bold text-rose-700 hover:bg-rose-100 hover:border-rose-300 transition shadow-sm active:scale-95"
+              >
+                Cancel Booking
+              </button>
+            </motion.div>
+          </GlassPanel>
+          <CancelBookingModal
+            open={cancelModalOpen}
+            booking={activeBooking}
+            onClose={() => setCancelModalOpen(false)}
+            onSuccess={(updatedBooking) => {
+              clearBookingDraft()
+              if (updatedBooking) {
+                setActiveBooking(updatedBooking)
+              }
+            }}
+          />
+        </div>
+      )
+    }
+
     return (
       <div className="pb-8">
         <AppStackScreenHeader title="Matching service provider" onBack={() => {

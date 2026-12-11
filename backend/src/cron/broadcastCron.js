@@ -26,26 +26,29 @@ export function initBroadcastCron() {
         console.log(`[CRON ${nowIST}] Cleaned up ${stuckRes.modifiedCount} stuck BROADCASTING bookings to FAILED`)
       }
 
-      // 65 mins from now gives a 5-minute buffer so it reliably triggers before or exactly at the 1-hour mark
-      const sixtyFiveMinsFromNow = new Date(now.getTime() + 65 * 60 * 1000)
+      // Admin-configurable lead time (SystemSetting.broadcastLeadMinutes, default 65) gives a buffer
+      // so the broadcast reliably triggers before or exactly at the job's start time
+      const settings = await SystemSetting.findOne({ configKey: 'master_config' }).lean()
+      const broadcastLeadMinutes = Number(settings?.broadcastLeadMinutes) > 0 ? Number(settings.broadcastLeadMinutes) : 65
+      const leadWindowFromNow = new Date(now.getTime() + broadcastLeadMinutes * 60 * 1000)
       const twelveHoursAgo = new Date(now.getTime() - 12 * 60 * 60 * 1000)
-      
+
       // Find all scheduled bookings that are in CREATED status
-      // where the scheduledAt is <= exactly 65 mins from now, but > 12 hours ago
+      // where the scheduledAt is <= exactly the lead window from now, but > 12 hours ago
       const bookingsToBroadcast = await Booking.find({
         type: { $in: ['SCHEDULED', 'scheduled'] },
         status: { $in: ['CREATED', 'created'] },
-        scheduledAt: { 
-          $lte: sixtyFiveMinsFromNow,
+        scheduledAt: {
+          $lte: leadWindowFromNow,
           $gt: twelveHoursAgo
         }
       })
 
-      // Count any future scheduled bookings still waiting (> 65 mins away)
+      // Count any future scheduled bookings still waiting (> lead window away)
       const futureWaitingCount = await Booking.countDocuments({
         type: { $in: ['SCHEDULED', 'scheduled'] },
         status: { $in: ['CREATED', 'created'] },
-        scheduledAt: { $gt: sixtyFiveMinsFromNow }
+        scheduledAt: { $gt: leadWindowFromNow }
       })
 
       const broadcastingCount = await Booking.countDocuments({
@@ -53,7 +56,7 @@ export function initBroadcastCron() {
         status: { $in: ['BROADCASTING', 'broadcasting'] }
       })
 
-      console.log(`[CRON ${nowIST}] Broadcast Check: ${bookingsToBroadcast.length} booking(s) due (<= 65m away), ${futureWaitingCount} future booking(s) queued (${broadcastingCount} active BROADCASTING)`)
+      console.log(`[CRON ${nowIST}] Broadcast Check: ${bookingsToBroadcast.length} booking(s) due (<= ${broadcastLeadMinutes}m away), ${futureWaitingCount} future booking(s) queued (${broadcastingCount} active BROADCASTING)`)
 
       for (const booking of bookingsToBroadcast) {
         const schedIST = new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'short', timeStyle: 'medium' }).format(new Date(booking.scheduledAt))

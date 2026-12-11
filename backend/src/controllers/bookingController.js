@@ -1158,10 +1158,12 @@ export const createBooking = asyncHandler(async (req, res) => {
   const bookingServiceTitle = booking.packageBooking?.packageName || booking.subServiceName || 'Service'
 
   // Phase 3: Trigger the Broadcast Engine asynchronously.
-  // SCHEDULED jobs more than 65 mins away stay in CREATED; broadcastCron.js broadcasts them once they are
-  // within 65 mins (keep this value in sync with the cron). Broadcasting them now would expire after 90s
-  // and mark the booking FAILED before the cron ever sees it.
-  const CRON_BROADCAST_LEAD_MS = 65 * 60 * 1000
+  // SCHEDULED jobs further ahead than the admin's broadcastLeadMinutes setting stay in CREATED;
+  // broadcastCron.js broadcasts them once they fall within that window (kept in sync via the same
+  // SystemSetting value). Broadcasting them now would expire after 90s and mark the booking FAILED
+  // before the cron ever sees it.
+  const broadcastLeadMinutes = Number(settings?.broadcastLeadMinutes) > 0 ? Number(settings.broadcastLeadMinutes) : 65
+  const CRON_BROADCAST_LEAD_MS = broadcastLeadMinutes * 60 * 1000
   const deferToCron =
     isScheduled &&
     scheduledAtDate &&
@@ -1169,7 +1171,7 @@ export const createBooking = asyncHandler(async (req, res) => {
     scheduledAtDate.getTime() - nowMs > CRON_BROADCAST_LEAD_MS
 
   if (deferToCron) {
-    console.log(`[FLOW: 1_BROADCAST_DEFERRED] Booking ${booking._id} is scheduled ${minutesUntilScheduled} mins ahead; broadcast deferred to cron (starts within 65 mins of the job).`)
+    console.log(`[FLOW: 1_BROADCAST_DEFERRED] Booking ${booking._id} is scheduled ${minutesUntilScheduled} mins ahead; broadcast deferred to cron (starts within ${broadcastLeadMinutes} mins of the job).`)
   } else {
     console.log(`[FLOW: 1_BROADCAST_TRIGGERED] Triggering immediate broadcast for booking ${booking._id} (type=${booking.type})`)
     import('../services/broadcastService.js').then(({ startBroadcastCycle }) => {

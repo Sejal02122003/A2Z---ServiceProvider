@@ -129,18 +129,22 @@ export const getZoneSettings = asyncHandler(async (req, res) => {
   if (!settings) {
     settings = await SystemSetting.create({ configKey: 'master_config' })
   }
-  return sendSuccess(res, { 
-    data: { 
-      globalBroadcastRadius: settings.globalBroadcastRadius
-    } 
+  return sendSuccess(res, {
+    data: {
+      globalBroadcastRadius: settings.globalBroadcastRadius,
+      broadcastLeadMinutes: settings.broadcastLeadMinutes
+    }
   })
 })
 
 export const updateZoneSettings = asyncHandler(async (req, res) => {
-  const { globalBroadcastRadius } = req.body
+  const { globalBroadcastRadius, broadcastLeadMinutes } = req.body
 
   if (globalBroadcastRadius !== undefined && (typeof globalBroadcastRadius !== 'number' || globalBroadcastRadius < 1)) {
     return sendError(res, { message: 'Invalid radius', statusCode: HTTP_STATUS.BAD_REQUEST })
+  }
+  if (broadcastLeadMinutes !== undefined && (typeof broadcastLeadMinutes !== 'number' || broadcastLeadMinutes < 5 || broadcastLeadMinutes > 1440)) {
+    return sendError(res, { message: 'Broadcast lead time must be between 5 and 1440 minutes', statusCode: HTTP_STATUS.BAD_REQUEST })
   }
 
   let settings = await SystemSetting.findOne({ configKey: 'master_config' })
@@ -149,15 +153,17 @@ export const updateZoneSettings = asyncHandler(async (req, res) => {
   }
 
   if (globalBroadcastRadius !== undefined) settings.globalBroadcastRadius = globalBroadcastRadius
+  if (broadcastLeadMinutes !== undefined) settings.broadcastLeadMinutes = broadcastLeadMinutes
 
   settings.updatedBy = req.user._id
   await settings.save()
 
-  return sendSuccess(res, { 
-    message: 'Radius updated successfully', 
-    data: { 
-      globalBroadcastRadius: settings.globalBroadcastRadius
-    } 
+  return sendSuccess(res, {
+    message: 'Settings updated successfully',
+    data: {
+      globalBroadcastRadius: settings.globalBroadcastRadius,
+      broadcastLeadMinutes: settings.broadcastLeadMinutes
+    }
   })
 })
 

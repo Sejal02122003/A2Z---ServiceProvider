@@ -128,6 +128,15 @@ const systemSettingSchema = new mongoose.Schema(
       min: 1,
       default: 10,
     },
+    // How far ahead of a SCHEDULED booking's start time the broadcast engine starts offering it
+    // to providers. Bookings further out than this stay in CREATED until the cron brings them
+    // within this window (admin-configurable instead of a hardcoded constant).
+    broadcastLeadMinutes: {
+      type: Number,
+      min: 5,
+      max: 1440,
+      default: 65,
+    },
     timeSlots: {
       type: [String],
       default: ['08:00 AM', '10:00 AM', '12:00 PM', '02:00 PM', '04:00 PM', '06:00 PM'],

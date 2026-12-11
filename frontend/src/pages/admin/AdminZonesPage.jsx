@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { motion, useReducedMotion } from 'framer-motion'
-import { Map, AlertTriangle, CheckCircle2, Loader2, Target, Users, BookOpen } from 'lucide-react'
+import { Map, AlertTriangle, CheckCircle2, Loader2, Target, Users, BookOpen, Clock } from 'lucide-react'
 import { adminZonesApi } from '../../api/adminZonesApi.js'
 import { ApiError } from '../../api/http.js'
 import { GlassPanel } from '../../components/ui/GlassPanel.jsx'
@@ -71,6 +71,7 @@ export function AdminZonesPage() {
   const [toast, setToast] = useState({ message: '', variant: 'success' })
 
   const [globalBroadcastRadius, setGlobalBroadcastRadius] = useState('')
+  const [broadcastLeadMinutes, setBroadcastLeadMinutes] = useState('')
 
   const showToast = useCallback((message, variant = 'success') => {
     setToast({ message, variant })
@@ -86,6 +87,9 @@ export function AdminZonesPage() {
       
       if (settingsRes.data?.globalBroadcastRadius != null) {
         setGlobalBroadcastRadius(String(settingsRes.data.globalBroadcastRadius))
+      }
+      if (settingsRes.data?.broadcastLeadMinutes != null) {
+        setBroadcastLeadMinutes(String(settingsRes.data.broadcastLeadMinutes))
       }
     })
     .catch((err) => {
@@ -103,15 +107,20 @@ export function AdminZonesPage() {
       showToast('Radius must be greater than 0', 'error')
       return
     }
-    
+    if (!broadcastLeadMinutes || Number(broadcastLeadMinutes) < 5 || Number(broadcastLeadMinutes) > 1440) {
+      showToast('Broadcast lead time must be between 5 and 1440 minutes', 'error')
+      return
+    }
+
     setSaving(true)
     try {
       await adminZonesApi.updateZoneSettings({
-        globalBroadcastRadius: Number(globalBroadcastRadius)
+        globalBroadcastRadius: Number(globalBroadcastRadius),
+        broadcastLeadMinutes: Number(broadcastLeadMinutes)
       })
-      showToast('Broadcast radius updated successfully')
+      showToast('Broadcast settings updated successfully')
     } catch (err) {
-      showToast(err instanceof ApiError ? err.message : 'Failed to update radius', 'error')
+      showToast(err instanceof ApiError ? err.message : 'Failed to update settings', 'error')
     } finally {
       setSaving(false)
     }
@@ -164,6 +173,29 @@ export function AdminZonesPage() {
             />
             <p className="mt-2 text-xs text-slate-500">
               A larger radius increases matching chances but may increase travel time for workers.
+            </p>
+          </div>
+        </SettingsSection>
+
+        <SettingsSection
+          icon={Clock}
+          title="Scheduled Booking Broadcast Lead Time"
+          description="How far ahead of a scheduled job's start time providers start getting notified"
+          accent="amber-600"
+        >
+          <div>
+            <label className={labelClass}>Lead time (in minutes)</label>
+            <input
+              className={inputClass + ' mt-1.5'}
+              type="number"
+              min={5}
+              max={1440}
+              placeholder="e.g. 65"
+              value={broadcastLeadMinutes}
+              onChange={(e) => setBroadcastLeadMinutes(e.target.value)}
+            />
+            <p className="mt-2 text-xs text-slate-500">
+              A scheduled booking stays queued and is not sent to providers until it is within this many minutes of its start time. Lower it to notify providers earlier; raise it to keep jobs queued longer before dispatch.
             </p>
           </div>
         </SettingsSection>
