@@ -94,9 +94,36 @@ export async function startBroadcastCycle(bookingId) {
     }
   })
 
+  // EXCLUDE labourers already holding a SCHEDULED booking whose time window overlaps this one
+  const scheduleConflictLabourIds = []
+  if (booking.type === 'SCHEDULED' && booking.scheduledAt) {
+    const newStart = new Date(booking.scheduledAt).getTime()
+    const newEnd = newStart + (Number(booking.totalDurationMins) || 60) * 60 * 1000
+    const MAX_DURATION_MS = 72 * 60 * 60 * 1000 // covers multi_day bookings when scanning for candidates
+
+    const candidateBookings = await Booking.find({
+      _id: { $ne: booking._id },
+      type: 'SCHEDULED',
+      status: { $in: ['ACCEPTED', 'ASSIGNED', 'PARTIALLY_ACCEPTED', 'EN_ROUTE', 'STARTED'] },
+      scheduledAt: { $gte: new Date(newStart - MAX_DURATION_MS), $lt: new Date(newEnd) },
+    }).select('acceptedLabourId acceptedLabourIds laborId scheduledAt totalDurationMins').lean()
+
+    candidateBookings.forEach((b) => {
+      const existingStart = new Date(b.scheduledAt).getTime()
+      const existingEnd = existingStart + (Number(b.totalDurationMins) || 60) * 60 * 1000
+      const overlaps = existingStart < newEnd && existingEnd > newStart
+      if (!overlaps) return
+      if (b.acceptedLabourId) scheduleConflictLabourIds.push(String(b.acceptedLabourId))
+      if (b.laborId) scheduleConflictLabourIds.push(String(b.laborId))
+      if (Array.isArray(b.acceptedLabourIds)) {
+        b.acceptedLabourIds.forEach((id) => scheduleConflictLabourIds.push(String(id)))
+      }
+    })
+  }
+
   const customerId = booking.userId?._id || booking.userId
   const rejectedLaborIds = (booking.rejectedBy || []).map((id) => String(id?._id || id))
-  const excludedUserIds = [...new Set([...busyLabourIds, ...rejectedLaborIds])]
+  const excludedUserIds = [...new Set([...busyLabourIds, ...scheduleConflictLabourIds, ...rejectedLaborIds])]
   // Only exclude customer in production when customer is not also testing labour role
   if (customerId && process.env.NODE_ENV === 'production') {
     excludedUserIds.push(String(customerId))

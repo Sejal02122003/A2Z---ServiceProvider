@@ -142,6 +142,41 @@ export const acceptBroadcast = asyncHandler(async (req, res) => {
     })
   }
 
+  // Block accepting a SCHEDULED booking that overlaps a job this labourer already holds.
+  // Re-checked here (not just at broadcast time) to close the race where two overlapping
+  // offers are broadcast before either is accepted.
+  if (booking.type === 'SCHEDULED' && booking.scheduledAt) {
+    const newStart = new Date(booking.scheduledAt).getTime()
+    const newEnd = newStart + (Number(booking.totalDurationMins) || 60) * 60 * 1000
+    const MAX_DURATION_MS = 72 * 60 * 60 * 1000 // covers multi_day bookings when scanning for candidates
+
+    const myOverlappingBookings = await Booking.find({
+      _id: { $ne: booking._id },
+      type: 'SCHEDULED',
+      status: { $in: ['ACCEPTED', 'ASSIGNED', 'PARTIALLY_ACCEPTED', 'EN_ROUTE', 'STARTED'] },
+      scheduledAt: { $gte: new Date(newStart - MAX_DURATION_MS), $lt: new Date(newEnd) },
+      $or: [
+        { acceptedLabourId: labour._id },
+        { laborId: labour._id },
+        { acceptedLabourIds: labour._id },
+      ],
+    }).select('scheduledAt totalDurationMins').lean()
+
+    const hasConflict = myOverlappingBookings.some((b) => {
+      const existingStart = new Date(b.scheduledAt).getTime()
+      const existingEnd = existingStart + (Number(b.totalDurationMins) || 60) * 60 * 1000
+      return existingStart < newEnd && existingEnd > newStart
+    })
+
+    if (hasConflict) {
+      return sendError(res, {
+        message: 'You already have a scheduled booking that overlaps this time slot.',
+        statusCode: HTTP_STATUS.CONFLICT,
+        code: 'SCHEDULE_CONFLICT',
+      })
+    }
+  }
+
   const isMultiServiceBooking = Boolean(
     booking.multiServiceBooking?.isMultiService &&
     Array.isArray(booking.multiServiceBooking?.items) &&
