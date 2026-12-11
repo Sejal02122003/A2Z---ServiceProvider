@@ -122,6 +122,8 @@ import {
 } from '../../../lib/bookingFlowNavigation.js'
 
 const TIME_SLOTS = ['9:00 AM – 12:00 PM', '12:00 PM – 3:00 PM', '3:00 PM – 6:00 PM', '6:00 PM – 9:00 PM']
+// Keep in sync with CRON_BROADCAST_LEAD_MS in backend/src/controllers/bookingController.js
+const BROADCAST_DEFER_THRESHOLD_MS = 65 * 60 * 1000
 
 function FieldLabel({ children, optional, htmlFor }) {
   const Tag = htmlFor ? 'label' : 'div'
@@ -1264,7 +1266,20 @@ export function IndividualBookingFlowPage() {
       setActiveBooking(createdBooking)
       patchBookingDraft({ lastRef: createdBooking._id })
       setNoMatch(false)
-      goStep('searching')
+
+      // Mirrors the backend's CRON_BROADCAST_LEAD_MS: a scheduled job more than 65 mins away
+      // isn't broadcast to providers yet (broadcastCron.js picks it up closer to the slot), so
+      // show the "scheduled" confirmation instead of a live "searching" screen that never resolves.
+      const scheduledAtDate = draft.bookingType === 'scheduled' && draft.serviceDate && draft.timeSlot
+        ? new Date(`${draft.serviceDate}T${draft.timeSlot}:00`)
+        : null
+      const isDeferredScheduled = Boolean(
+        scheduledAtDate &&
+        !isNaN(scheduledAtDate.getTime()) &&
+        scheduledAtDate.getTime() - Date.now() > BROADCAST_DEFER_THRESHOLD_MS
+      )
+
+      goStep(isDeferredScheduled ? 'scheduled_success' : 'searching')
     } catch (err) {
       console.error(err)
       const isRestricted =
