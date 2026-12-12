@@ -125,22 +125,16 @@ export function TrialServicesCard({ categories, saving, onChange }) {
       {selected && !activeSubcat && (
         <div className="max-h-80 space-y-1.5 overflow-y-auto">
           {visibleSubcategories.length === 0 && <p className="text-xs text-slate-500">No sub categories found.</p>}
-          {visibleSubcategories.map((sc) => {
-            const onCount = sc.services.filter((s) => s.requiresTrial).length
-            return (
-              <button
-                key={sc.name}
-                type="button"
-                onClick={() => selectSubcat(sc.name)}
-                className="flex w-full items-center justify-between rounded-xl border border-slate-200 px-3.5 py-2.5 text-left text-sm font-semibold text-slate-900 hover:border-cyan-300 hover:bg-cyan-50/50"
-              >
-                <span>{sc.name}</span>
-                <span className="text-xs font-medium text-slate-400">
-                  {onCount}/{sc.services.length} need trial
-                </span>
-              </button>
-            )
-          })}
+          {visibleSubcategories.map((sc) => (
+            <button
+              key={sc.name}
+              type="button"
+              onClick={() => selectSubcat(sc.name)}
+              className="flex w-full items-center rounded-xl border border-slate-200 px-3.5 py-2.5 text-left text-sm font-semibold text-slate-900 hover:border-cyan-300 hover:bg-cyan-50/50"
+            >
+              {sc.name}
+            </button>
+          ))}
         </div>
       )}
 
