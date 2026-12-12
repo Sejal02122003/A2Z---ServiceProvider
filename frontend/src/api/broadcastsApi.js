@@ -13,4 +13,12 @@ export const broadcastsApi = {
     const qs = bookingId ? `?bookingId=${encodeURIComponent(bookingId)}` : ''
     return apiRequest(`/broadcasts/active${qs}`)
   },
+
+  reconfirmBooking: (bookingId) => {
+    return apiRequest(`/broadcasts/${bookingId}/reconfirm`, { method: 'POST' })
+  },
+
+  declineReconfirmation: (bookingId) => {
+    return apiRequest(`/broadcasts/${bookingId}/decline-reconfirm`, { method: 'POST' })
+  },
 }

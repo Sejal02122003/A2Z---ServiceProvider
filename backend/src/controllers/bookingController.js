@@ -1158,20 +1158,25 @@ export const createBooking = asyncHandler(async (req, res) => {
   const bookingServiceTitle = booking.packageBooking?.packageName || booking.subServiceName || 'Service'
 
   // Phase 3: Trigger the Broadcast Engine asynchronously.
-  // SCHEDULED jobs further ahead than the admin's broadcastLeadMinutes setting stay in CREATED;
-  // broadcastCron.js broadcasts them once they fall within that window (kept in sync via the same
-  // SystemSetting value). Broadcasting them now would expire after 90s and mark the booking FAILED
-  // before the cron ever sees it.
+  // SCHEDULED jobs further ahead than the admin's broadcastLeadMinutes setting get an immediate
+  // "soft offer" pass instead (longer accept window, no urgency) so the customer gets an early
+  // match attempt instead of silence until the final hour. broadcastCron.js retries the soft pass
+  // periodically and switches to the urgent near-time broadcast once within broadcastLeadMinutes.
   const broadcastLeadMinutes = Number(settings?.broadcastLeadMinutes) > 0 ? Number(settings.broadcastLeadMinutes) : 65
   const CRON_BROADCAST_LEAD_MS = broadcastLeadMinutes * 60 * 1000
-  const deferToCron =
+  const isFarOutSchedule =
     isScheduled &&
     scheduledAtDate &&
     !isNaN(scheduledAtDate.getTime()) &&
     scheduledAtDate.getTime() - nowMs > CRON_BROADCAST_LEAD_MS
 
-  if (deferToCron) {
-    console.log(`[FLOW: 1_BROADCAST_DEFERRED] Booking ${booking._id} is scheduled ${minutesUntilScheduled} mins ahead; broadcast deferred to cron (starts within ${broadcastLeadMinutes} mins of the job).`)
+  if (isFarOutSchedule) {
+    const earlyOfferTimeoutMinutes = Number(settings?.earlyOfferTimeoutMinutes) > 0 ? Number(settings.earlyOfferTimeoutMinutes) : 10
+    console.log(`[FLOW: 1_SOFT_BROADCAST_TRIGGERED] Booking ${booking._id} is scheduled ${minutesUntilScheduled} mins ahead; starting an early soft-offer pass (${earlyOfferTimeoutMinutes}m window).`)
+    import('../services/broadcastService.js').then(({ startBroadcastCycle }) => {
+      startBroadcastCycle(booking._id, { timeoutMs: earlyOfferTimeoutMinutes * 60 * 1000, isSoftOffer: true })
+        .catch(err => console.error('[FLOW: SOFT_BROADCAST_ERROR]', err))
+    })
   } else {
     console.log(`[FLOW: 1_BROADCAST_TRIGGERED] Triggering immediate broadcast for booking ${booking._id} (type=${booking.type})`)
     import('../services/broadcastService.js').then(({ startBroadcastCycle }) => {

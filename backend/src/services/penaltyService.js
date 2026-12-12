@@ -219,47 +219,62 @@ export async function recordBounceIncident({ booking, vendorId, reason = '', can
   await applyPenaltyDeduction(penalty)
 
   // Release abandoned vendor from booking and re-broadcast to find replacement partner
-  try {
-    const freshBooking = await Booking.findById(booking._id)
-    if (freshBooking && ['ACCEPTED', 'ASSIGNED', 'EN_ROUTE'].includes(freshBooking.status)) {
-      freshBooking.rejectedBy = freshBooking.rejectedBy || []
-      if (!freshBooking.rejectedBy.some((id) => String(id?._id || id) === String(vendorId))) {
-        freshBooking.rejectedBy.push(vendorId)
-      }
-      if (String(freshBooking.laborId?._id || freshBooking.laborId) === String(vendorId)) {
-        freshBooking.laborId = null
-      }
-      if (String(freshBooking.acceptedLabourId?._id || freshBooking.acceptedLabourId) === String(vendorId)) {
-        freshBooking.acceptedLabourId = null
-      }
-      if (Array.isArray(freshBooking.acceptedLabourIds)) {
-        freshBooking.acceptedLabourIds = freshBooking.acceptedLabourIds.filter(
-          (id) => String(id?._id || id) !== String(vendorId)
-        )
-      }
-      if (freshBooking.assignments && freshBooking.assignments.length > 0) {
-        freshBooking.assignments.forEach((a) => {
-          const lid = typeof a.labourId === 'object' ? a.labourId._id : a.labourId
-          if (String(lid) === String(vendorId)) {
-            a.status = 'CANCELLED'
-            a.cancellationReason = 'Partner Bounce / Abandonment'
-          }
-        })
-      }
-
-      freshBooking.status = 'CREATED'
-      await freshBooking.save()
-
-      const { startBroadcastCycle } = await import('./broadcastService.js')
-      startBroadcastCycle(freshBooking._id).catch((err) =>
-        console.error('[Bounce Re-broadcast Error]:', err)
-      )
-    }
-  } catch (reErr) {
-    console.warn('[Bounce Re-broadcast Warning]:', reErr.message)
-  }
+  await releaseVendorAndRebroadcast(booking._id, vendorId, { reason: 'Partner Bounce / Abandonment' })
 
   return { created: true, penalty }
+}
+
+/**
+ * Clears a vendor off a booking (laborId / acceptedLabourId / acceptedLabourIds / assignments),
+ * puts the booking back to CREATED and triggers a fresh broadcast cycle to find a replacement.
+ * Shared by bounce-penalty handling (above) and the no-penalty reconfirmation drop-out path
+ * (bookingReminderService.js), so "release + rebroadcast" behaves identically either way.
+ */
+export async function releaseVendorAndRebroadcast(bookingId, vendorId, { reason = 'Partner released' } = {}) {
+  try {
+    const freshBooking = await Booking.findById(bookingId)
+    if (!freshBooking || !['ACCEPTED', 'ASSIGNED', 'EN_ROUTE'].includes(freshBooking.status)) {
+      return { released: false }
+    }
+
+    freshBooking.rejectedBy = freshBooking.rejectedBy || []
+    if (!freshBooking.rejectedBy.some((id) => String(id?._id || id) === String(vendorId))) {
+      freshBooking.rejectedBy.push(vendorId)
+    }
+    if (String(freshBooking.laborId?._id || freshBooking.laborId) === String(vendorId)) {
+      freshBooking.laborId = null
+    }
+    if (String(freshBooking.acceptedLabourId?._id || freshBooking.acceptedLabourId) === String(vendorId)) {
+      freshBooking.acceptedLabourId = null
+    }
+    if (Array.isArray(freshBooking.acceptedLabourIds)) {
+      freshBooking.acceptedLabourIds = freshBooking.acceptedLabourIds.filter(
+        (id) => String(id?._id || id) !== String(vendorId)
+      )
+    }
+    if (freshBooking.assignments && freshBooking.assignments.length > 0) {
+      freshBooking.assignments.forEach((a) => {
+        const lid = typeof a.labourId === 'object' ? a.labourId._id : a.labourId
+        if (String(lid) === String(vendorId)) {
+          a.status = 'CANCELLED'
+          a.cancellationReason = reason
+        }
+      })
+    }
+
+    freshBooking.status = 'CREATED'
+    await freshBooking.save()
+
+    const { startBroadcastCycle } = await import('./broadcastService.js')
+    startBroadcastCycle(freshBooking._id).catch((err) =>
+      console.error('[Release/Re-broadcast Error]:', err)
+    )
+
+    return { released: true, booking: freshBooking }
+  } catch (reErr) {
+    console.warn('[Release/Re-broadcast Warning]:', reErr.message)
+    return { released: false, error: reErr.message }
+  }
 }
 
 /**

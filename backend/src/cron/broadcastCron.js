@@ -2,9 +2,12 @@ import cron from 'node-cron'
 import { Booking } from '../models/Booking.js'
 import { WorkforceRequest } from '../models/WorkforceRequest.js'
 import { startBroadcastCycle } from '../services/broadcastService.js'
+import { releaseVendorAndRebroadcast } from '../services/penaltyService.js'
 import { emitToUser } from '../socket.js'
 import { User } from '../models/User.js'
 import { SystemSetting } from '../models/SystemSetting.js'
+import { InAppNotification } from '../models/InAppNotification.js'
+import { sendNotificationToUser } from '../utils/pushNotificationHelper.js'
 
 export function initBroadcastCron() {
   console.log('[CRON] Scheduled Broadcast Cron initialized (running every 60s).')
@@ -67,6 +70,129 @@ export function initBroadcastCron() {
         await startBroadcastCycle(booking._id).catch(err => {
           console.error(`[CRON] Failed to broadcast booking ${booking._id}:`, err)
         })
+      }
+
+      // --- Soft-offer retries for far-out SCHEDULED bookings (Stage 1 early match) ---
+      // These stayed CREATED after an earlier soft pass found no one free yet. Retry periodically
+      // instead of waiting silently until the normal lead window near the job date.
+      const earlyOfferTimeoutMinutes = Number(settings?.earlyOfferTimeoutMinutes) > 0 ? Number(settings.earlyOfferTimeoutMinutes) : 10
+      const earlyOfferRetryIntervalHours = Number(settings?.earlyOfferRetryIntervalHours) > 0 ? Number(settings.earlyOfferRetryIntervalHours) : 6
+      const retryCutoff = new Date(now.getTime() - earlyOfferRetryIntervalHours * 60 * 60 * 1000)
+
+      const softOfferCandidates = await Booking.find({
+        type: { $in: ['SCHEDULED', 'scheduled'] },
+        status: { $in: ['CREATED', 'created'] },
+        scheduledAt: { $gt: leadWindowFromNow },
+        $or: [
+          { lastSoftBroadcastAt: { $exists: false } },
+          { lastSoftBroadcastAt: { $lte: retryCutoff } },
+        ],
+      })
+
+      for (const booking of softOfferCandidates) {
+        console.log(`[CRON] >>> Retrying soft offer for far-out booking ${booking._id} (${earlyOfferTimeoutMinutes}m window)`)
+        await startBroadcastCycle(booking._id, { timeoutMs: earlyOfferTimeoutMinutes * 60 * 1000, isSoftOffer: true }).catch(err => {
+          console.error(`[CRON] Failed soft-offer retry for booking ${booking._id}:`, err)
+        })
+      }
+
+      // --- Stage 2: Reconfirmation check-ins before the job ---
+      const reconfirmLeadHours = Number(settings?.reconfirmLeadHours) > 0 ? Number(settings.reconfirmLeadHours) : 24
+      const reconfirmResponseWindowHours = Number(settings?.reconfirmResponseWindowHours) > 0 ? Number(settings.reconfirmResponseWindowHours) : 3
+      const reconfirmLeadCutoff = new Date(now.getTime() + reconfirmLeadHours * 60 * 60 * 1000)
+
+      const bookingsToReconfirm = await Booking.find({
+        type: { $in: ['SCHEDULED', 'scheduled'] },
+        status: { $in: ['ACCEPTED', 'ASSIGNED'] },
+        // $nin (not exact-match 'NOT_REQUIRED') so bookings accepted before this field existed —
+        // which have no reconfirmation.status stored at all — are still picked up.
+        'reconfirmation.status': { $nin: ['PENDING', 'CONFIRMED', 'EXPIRED'] },
+        scheduledAt: { $lte: reconfirmLeadCutoff, $gt: now },
+      })
+
+      for (const booking of bookingsToReconfirm) {
+        const vendorId = booking.acceptedLabourId || booking.laborId
+        if (!vendorId) continue
+
+        const deadlineAt = new Date(now.getTime() + reconfirmResponseWindowHours * 60 * 60 * 1000)
+        booking.reconfirmation = {
+          status: 'PENDING',
+          requestedAt: now,
+          deadlineAt,
+        }
+        await booking.save()
+
+        const schedIST = new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'short', timeStyle: 'medium' }).format(new Date(booking.scheduledAt))
+        console.log(`[CRON] >>> Requesting reconfirmation from provider ${vendorId} for booking ${booking._id} (job at ${schedIST}, respond by ${deadlineAt.toISOString()})`)
+
+        const title = 'Please Confirm Your Upcoming Job 📅'
+        const body = `You have a scheduled job on ${schedIST}. Please confirm you're still available — reply within ${reconfirmResponseWindowHours} hours.`
+
+        sendNotificationToUser(vendorId, {
+          title,
+          body,
+          link: `/serviceprovider/active-job/${booking._id}`,
+          data: {
+            type: 'RECONFIRM_REQUIRED',
+            bookingId: String(booking._id),
+            link: `/serviceprovider/active-job/${booking._id}`,
+          },
+        }).catch(err => console.warn('[CRON] Reconfirm push error:', err?.message))
+
+        InAppNotification.create({
+          userId: vendorId,
+          title,
+          body,
+          type: 'RECONFIRM_REQUIRED',
+          bookingId: booking._id,
+          deliveryStatus: 'SENT',
+          metadata: {
+            bookingId: booking._id,
+            link: `/serviceprovider/active-job/${booking._id}`,
+            deadlineAt,
+          },
+        }).then((inAppRecord) => {
+          emitToUser(vendorId, 'NEW_IN_APP_NOTIFICATION', inAppRecord)
+          emitToUser(vendorId, 'RECONFIRM_REQUIRED', { bookingId: booking._id, deadlineAt })
+        }).catch(err => console.error('[CRON] Reconfirm in-app notification error:', err))
+      }
+
+      // --- Stage 2: Reconfirmation timeout sweep — provider never responded, release & re-broadcast ---
+      const expiredReconfirmations = await Booking.find({
+        type: { $in: ['SCHEDULED', 'scheduled'] },
+        'reconfirmation.status': 'PENDING',
+        'reconfirmation.deadlineAt': { $lt: now },
+      })
+
+      for (const booking of expiredReconfirmations) {
+        const vendorId = booking.acceptedLabourId || booking.laborId
+
+        // If the job already moved past ACCEPTED/ASSIGNED (provider is en route or has started)
+        // by the time the deadline hit, proceeding with the job IS the confirmation — don't yank
+        // them off an active job just because they never tapped the button.
+        if (!['ACCEPTED', 'ASSIGNED'].includes(booking.status)) {
+          booking.reconfirmation.status = 'CONFIRMED'
+          booking.reconfirmation.confirmedAt = now
+          await booking.save()
+          continue
+        }
+
+        booking.reconfirmation.status = 'EXPIRED'
+        await booking.save()
+
+        if (!vendorId) continue
+
+        console.log(`[CRON] >>> Reconfirmation timed out for booking ${booking._id}; releasing provider ${vendorId} and re-broadcasting.`)
+        const result = await releaseVendorAndRebroadcast(booking._id, vendorId, { reason: 'Reconfirmation not received in time' })
+
+        if (result.released) {
+          emitToUser(booking.userId, 'BOOKING_REBROADCASTING', { bookingId: booking._id, reason: 'Finding a new provider for your booking' })
+          sendNotificationToUser(booking.userId, {
+            title: 'Finding You a New Service Provider',
+            body: 'Your previous provider could not confirm availability. We are finding a new provider for your scheduled booking.',
+            data: { type: 'BOOKING_REBROADCASTING', bookingId: String(booking._id) },
+          }).catch(err => console.warn('[CRON] Reconfirm-expiry customer push error:', err?.message))
+        }
       }
 
       // --- B2B WorkforceRequest Cron (3 hours before shift) ---

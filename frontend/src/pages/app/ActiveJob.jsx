@@ -30,6 +30,7 @@ import {
   Calendar,
 } from 'lucide-react'
 import { bookingsApi } from '../../api/bookingsApi.js'
+import { broadcastsApi } from '../../api/broadcastsApi.js'
 import { ApiError } from '../../api/http.js'
 import { useSocket } from '../../context/SocketContext.jsx'
 import { useSelector } from 'react-redux'
@@ -189,6 +190,38 @@ export function ActiveJob() {
   const [otp, setOtp] = useState('')
   const [jobImage, setJobImage] = useState(null)
   const [uploadingImage, setUploadingImage] = useState(false)
+
+  const [reconfirming, setReconfirming] = useState(false)
+  const [reconfirmError, setReconfirmError] = useState('')
+  const [reconfirmDone, setReconfirmDone] = useState(false)
+
+  const handleReconfirm = useCallback(async () => {
+    setReconfirming(true)
+    setReconfirmError('')
+    try {
+      await broadcastsApi.reconfirmBooking(bookingId)
+      setReconfirmDone(true)
+      setBooking((prev) => (prev ? { ...prev, reconfirmation: { ...prev.reconfirmation, status: 'CONFIRMED' } } : prev))
+    } catch (err) {
+      setReconfirmError(err instanceof ApiError ? err.message : 'Failed to confirm. Please try again.')
+    } finally {
+      setReconfirming(false)
+    }
+  }, [bookingId])
+
+  const handleDeclineReconfirm = useCallback(async () => {
+    const confirmed = window.confirm("You will be released from this booking and it will be offered to another provider. Continue?")
+    if (!confirmed) return
+    setReconfirming(true)
+    setReconfirmError('')
+    try {
+      await broadcastsApi.declineReconfirmation(bookingId)
+      navigate('/serviceprovider/jobs', { replace: true })
+    } catch (err) {
+      setReconfirmError(err instanceof ApiError ? err.message : 'Failed to update. Please try again.')
+      setReconfirming(false)
+    }
+  }, [bookingId, navigate])
 
   const [showCashConfirm, setShowCashConfirm] = useState(false)
   const [pendingCashSubmit, setPendingCashSubmit] = useState(null)
@@ -680,6 +713,44 @@ export function ActiveJob() {
           </p>
         )}
       </GlassPanel>
+
+      {/* Pre-job Reconfirmation Check-in (Stage 2 assurance for SCHEDULED bookings) */}
+      {booking?.reconfirmation?.status === 'PENDING' && !reconfirmDone && (
+        <GlassPanel className="p-4 border-amber-300 bg-amber-50/90 text-center space-y-2.5 shadow-sm">
+          <div className="flex items-center justify-center gap-2 text-amber-900 font-extrabold text-sm">
+            <Calendar className="h-5 w-5 text-amber-700" />
+            <span>Please Confirm Your Availability</span>
+          </div>
+          <p className="text-xs text-amber-800">
+            Your job is coming up on {formatDateTime(booking.scheduledAt)}. Please confirm you're still
+            available, or let us know now so we can find a replacement in time.
+          </p>
+          {reconfirmError && <p className="text-xs font-semibold text-rose-700">{reconfirmError}</p>}
+          <div className="flex gap-2">
+            <button
+              type="button"
+              onClick={handleDeclineReconfirm}
+              disabled={reconfirming}
+              className="flex-1 rounded-xl border border-amber-300 bg-white py-2.5 text-xs font-bold text-amber-800 disabled:opacity-50"
+            >
+              Can't Make It
+            </button>
+            <button
+              type="button"
+              onClick={handleReconfirm}
+              disabled={reconfirming}
+              className="flex-1 rounded-xl bg-amber-600 py-2.5 text-xs font-black uppercase tracking-wider text-white shadow-md disabled:opacity-50"
+            >
+              {reconfirming ? 'Confirming...' : "Yes, I'm Available"}
+            </button>
+          </div>
+        </GlassPanel>
+      )}
+      {(booking?.reconfirmation?.status === 'CONFIRMED' || reconfirmDone) && (
+        <p className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2 text-center text-xs font-semibold text-emerald-700">
+          Thanks for confirming — this job stays on your schedule.
+        </p>
+      )}
 
       {/* Pending Cash Collection Banner */}
       {(() => {

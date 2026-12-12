@@ -33,7 +33,8 @@ function formatDurationHuman(mins) {
 /**
  * Starts the flash broadcast for a new booking based on a radius zone.
  */
-export async function startBroadcastCycle(bookingId) {
+export async function startBroadcastCycle(bookingId, options = {}) {
+  const { timeoutMs = BROADCAST_TIMEOUT_MS, isSoftOffer = false } = options
   const booking = await Booking.findById(bookingId).populate('userId', 'fullName phone')
   if (!booking || booking.status !== 'CREATED') return
   const packageScope = booking.packageBooking?.isPackage ? await resolvePackageScope(booking) : null
@@ -62,6 +63,7 @@ export async function startBroadcastCycle(bookingId) {
 
   booking.status = 'BROADCASTING'
   booking.broadcastStartedAt = new Date()
+  if (isSoftOffer) booking.lastSoftBroadcastAt = booking.broadcastStartedAt
   await booking.save()
   const cycleStartedAtMs = booking.broadcastStartedAt.getTime()
 
@@ -963,6 +965,17 @@ export async function startBroadcastCycle(bookingId) {
             io.emit('BOOKING_EXPIRED', { bookingId: currentBooking._id })
           }
         }).catch(err => console.error(err))
+      } else if (isSoftOffer) {
+        // No one was free yet for this far-out job — not a failure, just try again later.
+        currentBooking.status = 'CREATED'
+        await currentBooking.save()
+        console.log(`Booking ${booking._id} soft offer expired with no acceptance; requeued for a later retry.`)
+
+        import('../socket.js').then(({ emitToUser }) => {
+          eligibleLaborers.forEach(labor => {
+            emitToUser(labor._id, 'BOOKING_EXPIRED', { bookingId: currentBooking._id })
+          })
+        }).catch(err => console.error(err))
       } else {
         currentBooking.status = 'FAILED'
         await currentBooking.save()
@@ -979,7 +992,7 @@ export async function startBroadcastCycle(bookingId) {
         }).catch(err => console.error(err))
       }
     }
-  }, BROADCAST_TIMEOUT_MS)
+  }, timeoutMs)
 }
 
 async function markBookingFailed(booking, reason) {

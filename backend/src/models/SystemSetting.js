@@ -137,6 +137,35 @@ const systemSettingSchema = new mongoose.Schema(
       max: 1440,
       default: 65,
     },
+    // How long a "soft offer" pass waits for a far-out SCHEDULED booking before giving up for now
+    // (much longer than the urgent BROADCAST_TIMEOUT_MS, since nothing is time-critical yet).
+    earlyOfferTimeoutMinutes: {
+      type: Number,
+      min: 1,
+      max: 120,
+      default: 10,
+    },
+    // How often the cron retries a soft offer pass for a still-unmatched far-out SCHEDULED booking.
+    earlyOfferRetryIntervalHours: {
+      type: Number,
+      min: 1,
+      max: 48,
+      default: 6,
+    },
+    // How long before a SCHEDULED booking's start time to ask the assigned provider to reconfirm.
+    reconfirmLeadHours: {
+      type: Number,
+      min: 1,
+      max: 168,
+      default: 24,
+    },
+    // How long the provider has to respond to a reconfirmation request before being released.
+    reconfirmResponseWindowHours: {
+      type: Number,
+      min: 1,
+      max: 48,
+      default: 3,
+    },
     timeSlots: {
       type: [String],
       default: ['08:00 AM', '10:00 AM', '12:00 PM', '02:00 PM', '04:00 PM', '06:00 PM'],

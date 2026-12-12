@@ -796,6 +796,88 @@ export const rejectBroadcast = asyncHandler(async (req, res) => {
   return sendSuccess(res, { message: 'Booking rejected successfully' })
 })
 
+/**
+ * Stage 2 reconfirmation: the assigned provider confirms they're still available for an
+ * upcoming SCHEDULED job ahead of the appointment (see broadcastCron.js's reconfirmation tick).
+ */
+export const reconfirmBooking = asyncHandler(async (req, res) => {
+  const { bookingId } = req.params
+  const labour = req.user
+
+  const booking = await Booking.findById(bookingId)
+  if (!booking) {
+    return sendError(res, { message: 'Booking not found', statusCode: HTTP_STATUS.NOT_FOUND })
+  }
+
+  const vendorId = booking.acceptedLabourId || booking.laborId
+  if (!vendorId || String(vendorId) !== String(labour._id)) {
+    return sendError(res, { message: 'You are not assigned to this booking', statusCode: HTTP_STATUS.FORBIDDEN })
+  }
+
+  if (booking.reconfirmation?.status !== 'PENDING') {
+    return sendSuccess(res, { message: 'No reconfirmation is pending for this booking', data: { booking } })
+  }
+
+  booking.reconfirmation.status = 'CONFIRMED'
+  booking.reconfirmation.confirmedAt = new Date()
+  await booking.save()
+
+  return sendSuccess(res, { message: 'Thanks for confirming! The job remains on your schedule.', data: { booking } })
+})
+
+/**
+ * Stage 2 reconfirmation: the assigned provider explicitly can't make the job anymore.
+ * Releases them immediately (no bounce penalty — this is a courtesy check-in, not a last-minute
+ * cancellation) and re-broadcasts right away, while there's still time to find a replacement.
+ */
+export const declineReconfirmation = asyncHandler(async (req, res) => {
+  const { bookingId } = req.params
+  const labour = req.user
+
+  const booking = await Booking.findById(bookingId)
+  if (!booking) {
+    return sendError(res, { message: 'Booking not found', statusCode: HTTP_STATUS.NOT_FOUND })
+  }
+
+  const vendorId = booking.acceptedLabourId || booking.laborId
+  if (!vendorId || String(vendorId) !== String(labour._id)) {
+    return sendError(res, { message: 'You are not assigned to this booking', statusCode: HTTP_STATUS.FORBIDDEN })
+  }
+
+  // Once the job is already en route/started, this isn't a pre-job reconfirmation anymore —
+  // send them through the normal cancellation flow instead, which handles penalties correctly.
+  if (!['ACCEPTED', 'ASSIGNED'].includes(booking.status)) {
+    return sendError(res, {
+      message: 'This job is already in progress. Use the cancel job option instead.',
+      statusCode: HTTP_STATUS.BAD_REQUEST,
+    })
+  }
+
+  if (booking.reconfirmation) {
+    booking.reconfirmation.status = 'EXPIRED'
+    await booking.save()
+  }
+
+  const { releaseVendorAndRebroadcast } = await import('../services/penaltyService.js')
+  const result = await releaseVendorAndRebroadcast(booking._id, vendorId, { reason: 'Provider declined reconfirmation' })
+
+  if (result.released) {
+    import('../socket.js').then(({ emitToUser }) => {
+      emitToUser(booking.userId, 'BOOKING_REBROADCASTING', { bookingId: booking._id, reason: 'Finding a new provider for your booking' })
+    }).catch(() => {})
+
+    import('../utils/pushNotificationHelper.js').then(({ sendNotificationToUser }) => {
+      sendNotificationToUser(booking.userId, {
+        title: 'Finding You a New Service Provider',
+        body: 'Your previous provider is no longer available. We are finding a new provider for your scheduled booking.',
+        data: { type: 'BOOKING_REBROADCASTING', bookingId: String(booking._id) },
+      }).catch(err => console.warn('[declineReconfirmation] Customer push error:', err?.message))
+    }).catch(() => {})
+  }
+
+  return sendSuccess(res, { message: 'You have been released from this booking. We are finding a replacement provider.' })
+})
+
 export const getActiveBroadcast = asyncHandler(async (req, res) => {
   const labour = req.user
   const cutoff = new Date(Date.now() - BROADCAST_TIMEOUT_MS) // 1.5 minutes timeout window

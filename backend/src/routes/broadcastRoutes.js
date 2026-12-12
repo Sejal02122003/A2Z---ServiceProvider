@@ -26,4 +26,16 @@ router.post(
   broadcast.rejectBroadcast,
 )
 
+router.post(
+  '/:bookingId/reconfirm',
+  restrictTo(USER_ROLES.LABOUR, USER_ROLES.CONTRACTOR),
+  broadcast.reconfirmBooking,
+)
+
+router.post(
+  '/:bookingId/decline-reconfirm',
+  restrictTo(USER_ROLES.LABOUR, USER_ROLES.CONTRACTOR),
+  broadcast.declineReconfirmation,
+)
+
 export default router

@@ -240,6 +240,21 @@ const bookingSchema = new mongoose.Schema(
     broadcastRadius: { type: Number },
     // When the latest broadcast cycle started (re-search restarts the 90s window; createdAt does not)
     broadcastStartedAt: { type: Date },
+    // When the latest "soft offer" pass ran for a far-out SCHEDULED booking (early match attempts
+    // before the normal near-time broadcast window). Lets the cron pace retries.
+    lastSoftBroadcastAt: { type: Date },
+    // Pre-job check-in with the assigned provider for SCHEDULED bookings, so a drop-out is caught
+    // days ahead instead of at the final hour.
+    reconfirmation: {
+      status: {
+        type: String,
+        enum: ['NOT_REQUIRED', 'PENDING', 'CONFIRMED', 'EXPIRED'],
+        default: 'NOT_REQUIRED',
+      },
+      requestedAt: { type: Date },
+      deadlineAt: { type: Date },
+      confirmedAt: { type: Date },
+    },
     eligibleLabourCount: { type: Number, default: 0 },
     // Providers this booking was actually dispatched to in the latest broadcast cycle.
     // The "active broadcast" poll only shows the offer to these providers.
