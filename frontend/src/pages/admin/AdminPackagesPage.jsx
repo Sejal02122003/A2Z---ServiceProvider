@@ -1317,11 +1317,21 @@ export function AdminPackagesPage() {
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-xs">
           <div className="w-full max-w-sm rounded-2xl bg-white p-5 shadow-xl space-y-3">
             <h3 className="text-sm font-black text-slate-900">
-              Archive / Delete Service Package
+              {deleteConfirmPkg.status === 'ARCHIVED' ? 'Permanently Delete Package' : 'Archive / Delete Service Package'}
             </h3>
             <p className="text-xs text-slate-500 leading-relaxed">
-              Are you sure you want to delete <span className="font-bold text-slate-800">"{deleteConfirmPkg.name}"</span>?
-              If previous bookings exist, it will be safely archived without affecting past customer records.
+              {deleteConfirmPkg.status === 'ARCHIVED' ? (
+                <>
+                  <span className="font-bold text-slate-800">"{deleteConfirmPkg.name}"</span> is already archived.
+                  Deleting it now removes it for good — this cannot be undone, though past bookings keep their own
+                  copy of the package details.
+                </>
+              ) : (
+                <>
+                  Are you sure you want to delete <span className="font-bold text-slate-800">"{deleteConfirmPkg.name}"</span>?
+                  If previous bookings exist, it will be safely archived without affecting past customer records.
+                </>
+              )}
             </p>
             <div className="flex items-center justify-end gap-2 pt-2">
               <button

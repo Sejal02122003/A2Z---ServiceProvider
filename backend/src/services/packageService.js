@@ -426,6 +426,14 @@ export async function getServicePackageByIdOrSlug(idOrSlug, { publicOnly = false
  * Delete or soft-archive a service package
  */
 export async function deleteServicePackage(packageId, adminUserId) {
+  const existing = await ServicePackage.findById(packageId).select('status').lean()
+  if (existing?.status === 'ARCHIVED') {
+    // Already archived earlier — the admin is confirming a real delete this time.
+    // Bookings keep their own snapshot of the package, so the live doc isn't needed.
+    const deleted = await ServicePackage.findByIdAndDelete(packageId)
+    return { archived: false, deleted: true, package: deleted }
+  }
+
   const { Booking } = await import('../models/Booking.js')
   const hasBookings = await Booking.exists({ 'packageBooking.packageId': packageId })
 
