@@ -1,17 +1,28 @@
-import { useState } from 'react'
-import { Wrench } from 'lucide-react'
+import { useMemo, useState } from 'react'
+import { ChevronLeft, Wrench } from 'lucide-react'
 
 /** Admin chooses which services need a practical trial. Changes save immediately. */
 export function TrialServicesCard({ categories, saving, onChange }) {
+  const [selectedId, setSelectedId] = useState(null)
   const [search, setSearch] = useState('')
   const q = search.trim().toLowerCase()
 
-  const visible = categories
-    .map((c) => ({
-      ...c,
-      services: c.services.filter((s) => `${c.name} ${s.subcategoryName} ${s.name}`.toLowerCase().includes(q)),
-    }))
-    .filter((c) => c.services.length > 0)
+  const selected = categories.find((c) => c._id === selectedId) || null
+
+  const visibleCategories = useMemo(
+    () => categories.filter((c) => c.name.toLowerCase().includes(q)),
+    [categories, q]
+  )
+
+  const visibleServices = useMemo(
+    () => (selected ? selected.services.filter((s) => s.name.toLowerCase().includes(q)) : []),
+    [selected, q]
+  )
+
+  const selectCategory = (id) => {
+    setSelectedId(id)
+    setSearch('')
+  }
 
   return (
     <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
@@ -27,52 +38,84 @@ export function TrialServicesCard({ categories, saving, onChange }) {
         </div>
       </div>
 
+      {selected ? (
+        <div className="mb-3 flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => selectCategory(null)}
+            className="flex items-center gap-1 text-xs font-semibold text-cyan-700 hover:underline"
+          >
+            <ChevronLeft className="h-3.5 w-3.5" />
+            Categories
+          </button>
+          <span className="text-xs text-slate-300">/</span>
+          <span className="text-sm font-bold text-slate-900">{selected.name}</span>
+        </div>
+      ) : null}
+
       <input
         type="search"
         value={search}
         onChange={(e) => setSearch(e.target.value)}
         onKeyDown={(e) => e.key === 'Enter' && e.preventDefault()}
-        placeholder="Search category or service"
+        placeholder={selected ? 'Search service' : 'Search category'}
         className="mb-3 w-full rounded-xl border border-slate-200 px-3.5 py-2 text-sm outline-none focus:border-cyan-500"
       />
 
-      <div className="max-h-80 space-y-3 overflow-y-auto">
-        {visible.length === 0 && <p className="text-xs text-slate-500">No services found.</p>}
-        {visible.map((c) => {
-          const allOn = c.services.every((s) => s.requiresTrial)
-          return (
-            <div key={c._id} className="rounded-xl border border-slate-200 p-3">
-              <div className="mb-2 flex items-center justify-between">
-                <span className="text-sm font-bold text-slate-900">{c.name}</span>
-                <button
-                  type="button"
-                  disabled={saving}
-                  onClick={() => onChange(c.services.map((s) => s._id), !allOn)}
-                  className="text-xs font-semibold text-cyan-700 hover:underline disabled:opacity-50"
-                >
-                  {allOn ? 'Untick all' : 'Tick all'}
-                </button>
-              </div>
-              <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
-                {c.services.map((s) => (
-                  <label key={s._id} className="flex cursor-pointer items-center gap-2 text-xs text-slate-700">
-                    <input
-                      type="checkbox"
-                      checked={s.requiresTrial}
-                      disabled={saving}
-                      onChange={(e) => onChange([s._id], e.target.checked)}
-                      className="h-4 w-4 accent-cyan-600"
-                    />
-                    <span>
-                      {s.name} <span className="text-slate-400">({s.subcategoryName})</span>
-                    </span>
-                  </label>
-                ))}
-              </div>
+      {!selected && (
+        <div className="max-h-80 space-y-1.5 overflow-y-auto">
+          {visibleCategories.length === 0 && <p className="text-xs text-slate-500">No categories found.</p>}
+          {visibleCategories.map((c) => {
+            const onCount = c.services.filter((s) => s.requiresTrial).length
+            return (
+              <button
+                key={c._id}
+                type="button"
+                onClick={() => selectCategory(c._id)}
+                className="flex w-full items-center justify-between rounded-xl border border-slate-200 px-3.5 py-2.5 text-left text-sm font-semibold text-slate-900 hover:border-cyan-300 hover:bg-cyan-50/50"
+              >
+                <span>{c.name}</span>
+                <span className="text-xs font-medium text-slate-400">
+                  {onCount}/{c.services.length} need trial
+                </span>
+              </button>
+            )
+          })}
+        </div>
+      )}
+
+      {selected && (
+        <div className="max-h-80 overflow-y-auto">
+          <div className="mb-2 flex justify-end">
+            <button
+              type="button"
+              disabled={saving}
+              onClick={() => onChange(selected.services.map((s) => s._id), !selected.services.every((s) => s.requiresTrial))}
+              className="text-xs font-semibold text-cyan-700 hover:underline disabled:opacity-50"
+            >
+              {selected.services.every((s) => s.requiresTrial) ? 'Untick all' : 'Tick all'}
+            </button>
+          </div>
+          {visibleServices.length === 0 ? (
+            <p className="text-xs text-slate-500">No services found.</p>
+          ) : (
+            <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+              {visibleServices.map((s) => (
+                <label key={s._id} className="flex cursor-pointer items-center gap-2 text-xs text-slate-700">
+                  <input
+                    type="checkbox"
+                    checked={s.requiresTrial}
+                    disabled={saving}
+                    onChange={(e) => onChange([s._id], e.target.checked)}
+                    className="h-4 w-4 accent-cyan-600"
+                  />
+                  <span>{s.name}</span>
+                </label>
+              ))}
             </div>
-          )
-        })}
-      </div>
+          )}
+        </div>
+      )}
     </div>
   )
 }
