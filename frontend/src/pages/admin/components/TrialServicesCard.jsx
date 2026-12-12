@@ -4,23 +4,47 @@ import { ChevronLeft, Wrench } from 'lucide-react'
 /** Admin chooses which services need a practical trial. Changes save immediately. */
 export function TrialServicesCard({ categories, saving, onChange }) {
   const [selectedId, setSelectedId] = useState(null)
+  const [selectedSubcat, setSelectedSubcat] = useState(null)
   const [search, setSearch] = useState('')
   const q = search.trim().toLowerCase()
 
   const selected = categories.find((c) => c._id === selectedId) || null
+
+  const subcategories = useMemo(() => {
+    if (!selected) return []
+    const byName = new Map()
+    for (const s of selected.services) {
+      if (!byName.has(s.subcategoryName)) byName.set(s.subcategoryName, [])
+      byName.get(s.subcategoryName).push(s)
+    }
+    return [...byName.entries()].map(([name, services]) => ({ name, services }))
+  }, [selected])
 
   const visibleCategories = useMemo(
     () => categories.filter((c) => c.name.toLowerCase().includes(q)),
     [categories, q]
   )
 
+  const visibleSubcategories = useMemo(
+    () => subcategories.filter((sc) => sc.name.toLowerCase().includes(q)),
+    [subcategories, q]
+  )
+
+  const activeSubcat = selectedSubcat ? subcategories.find((sc) => sc.name === selectedSubcat) || null : null
+
   const visibleServices = useMemo(
-    () => (selected ? selected.services.filter((s) => s.name.toLowerCase().includes(q)) : []),
-    [selected, q]
+    () => (activeSubcat ? activeSubcat.services.filter((s) => s.name.toLowerCase().includes(q)) : []),
+    [activeSubcat, q]
   )
 
   const selectCategory = (id) => {
     setSelectedId(id)
+    setSelectedSubcat(null)
+    setSearch('')
+  }
+
+  const selectSubcat = (name) => {
+    setSelectedSubcat(name)
     setSearch('')
   }
 
@@ -49,7 +73,21 @@ export function TrialServicesCard({ categories, saving, onChange }) {
             Categories
           </button>
           <span className="text-xs text-slate-300">/</span>
-          <span className="text-sm font-bold text-slate-900">{selected.name}</span>
+          {activeSubcat ? (
+            <>
+              <button
+                type="button"
+                onClick={() => selectSubcat(null)}
+                className="text-xs font-semibold text-cyan-700 hover:underline"
+              >
+                {selected.name}
+              </button>
+              <span className="text-xs text-slate-300">/</span>
+              <span className="text-sm font-bold text-slate-900">{activeSubcat.name}</span>
+            </>
+          ) : (
+            <span className="text-sm font-bold text-slate-900">{selected.name}</span>
+          )}
         </div>
       ) : null}
 
@@ -58,7 +96,7 @@ export function TrialServicesCard({ categories, saving, onChange }) {
         value={search}
         onChange={(e) => setSearch(e.target.value)}
         onKeyDown={(e) => e.key === 'Enter' && e.preventDefault()}
-        placeholder={selected ? 'Search service' : 'Search category'}
+        placeholder={activeSubcat ? 'Search service' : selected ? 'Search sub category' : 'Search category'}
         className="mb-3 w-full rounded-xl border border-slate-200 px-3.5 py-2 text-sm outline-none focus:border-cyan-500"
       />
 
@@ -84,16 +122,40 @@ export function TrialServicesCard({ categories, saving, onChange }) {
         </div>
       )}
 
-      {selected && (
+      {selected && !activeSubcat && (
+        <div className="max-h-80 space-y-1.5 overflow-y-auto">
+          {visibleSubcategories.length === 0 && <p className="text-xs text-slate-500">No sub categories found.</p>}
+          {visibleSubcategories.map((sc) => {
+            const onCount = sc.services.filter((s) => s.requiresTrial).length
+            return (
+              <button
+                key={sc.name}
+                type="button"
+                onClick={() => selectSubcat(sc.name)}
+                className="flex w-full items-center justify-between rounded-xl border border-slate-200 px-3.5 py-2.5 text-left text-sm font-semibold text-slate-900 hover:border-cyan-300 hover:bg-cyan-50/50"
+              >
+                <span>{sc.name}</span>
+                <span className="text-xs font-medium text-slate-400">
+                  {onCount}/{sc.services.length} need trial
+                </span>
+              </button>
+            )
+          })}
+        </div>
+      )}
+
+      {activeSubcat && (
         <div className="max-h-80 overflow-y-auto">
           <div className="mb-2 flex justify-end">
             <button
               type="button"
               disabled={saving}
-              onClick={() => onChange(selected.services.map((s) => s._id), !selected.services.every((s) => s.requiresTrial))}
+              onClick={() =>
+                onChange(activeSubcat.services.map((s) => s._id), !activeSubcat.services.every((s) => s.requiresTrial))
+              }
               className="text-xs font-semibold text-cyan-700 hover:underline disabled:opacity-50"
             >
-              {selected.services.every((s) => s.requiresTrial) ? 'Untick all' : 'Tick all'}
+              {activeSubcat.services.every((s) => s.requiresTrial) ? 'Untick all' : 'Tick all'}
             </button>
           </div>
           {visibleServices.length === 0 ? (
