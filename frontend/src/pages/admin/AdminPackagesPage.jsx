@@ -69,6 +69,7 @@ export function AdminPackagesPage() {
   const [previewPackage, setPreviewPackage] = useState(null)
   const [previewModalOpen, setPreviewModalOpen] = useState(false)
   const [deleteConfirmPkg, setDeleteConfirmPkg] = useState(null)
+  const [actionMessage, setActionMessage] = useState(null)
 
   // Form State
   const [formData, setFormData] = useState({
@@ -440,8 +441,16 @@ export function AdminPackagesPage() {
   const confirmDeletePackage = async () => {
     if (!deleteConfirmPkg) return
     try {
-      await deleteAdminPackage(deleteConfirmPkg._id)
+      const res = await deleteAdminPackage(deleteConfirmPkg._id)
       setDeleteConfirmPkg(null)
+      setActionMessage(
+        res.data?.archived
+          ? {
+              type: 'info',
+              text: `"${deleteConfirmPkg.name}" has existing bookings, so it was archived (hidden from the customer app) instead of permanently deleted. It still shows here with status ARCHIVED to keep booking history intact.`,
+            }
+          : { type: 'success', text: `"${deleteConfirmPkg.name}" was permanently deleted.` }
+      )
       loadPackagesList()
     } catch (err) {
       alert(err.message || 'Failed to delete package')
@@ -462,6 +471,25 @@ export function AdminPackagesPage() {
 
   return (
     <div className="space-y-6">
+      {actionMessage && (
+        <div
+          className={`flex items-start justify-between gap-3 rounded-xl border p-3.5 text-xs font-semibold ${
+            actionMessage.type === 'success'
+              ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+              : 'border-blue-200 bg-blue-50 text-blue-800'
+          }`}
+        >
+          <span>{actionMessage.text}</span>
+          <button
+            type="button"
+            onClick={() => setActionMessage(null)}
+            className="shrink-0 rounded-lg p-1 hover:bg-black/5"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
+
       {/* Top Header */}
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
