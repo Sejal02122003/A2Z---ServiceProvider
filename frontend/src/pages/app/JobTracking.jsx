@@ -4,12 +4,14 @@ import { useNavigate, useParams } from 'react-router-dom'
 import { useDispatch } from 'react-redux'
 import { motion, useReducedMotion } from 'framer-motion'
 import {
+  AlertTriangle,
   Calendar,
   Check,
   CheckCircle2,
   Loader2,
   MapPin,
   Phone,
+  RotateCcw,
   Star,
   User,
   ShieldCheck,
@@ -56,6 +58,9 @@ export function JobTracking() {
   const [showCancelModal, setShowCancelModal] = useState(false)
   const [showRescheduleModal, setShowRescheduleModal] = useState(false)
   const [labourLocation, setLabourLocation] = useState(null)
+  const [reBroadcastNotice, setReBroadcastNotice] = useState(null)
+  const [researching, setResearching] = useState(false)
+  const [researchError, setResearchError] = useState('')
 
   const [cancellingItemId, setCancellingItemId] = useState(null)
   const [itemCancelReason, setItemCancelReason] = useState('')
@@ -125,6 +130,7 @@ export function JobTracking() {
 
     const handleAccepted = (data) => {
       if (!data?.bookingId || String(data.bookingId) === String(bookingId)) {
+        setReBroadcastNotice(null)
         const partnerObj = data.partner || {
           _id: data.laborId,
           fullName: data.partnerName,
@@ -170,9 +176,39 @@ export function JobTracking() {
 
     const handleStatusUpdate = (data) => {
       if (!data?.bookingId || String(data.bookingId) === String(bookingId)) {
-        setBooking((prev) => prev ? { ...prev, status: data.status } : prev)
+        const nextStatus = String(data?.status || '').toUpperCase()
+        const isRebroadcast =
+          Boolean(data?.reBroadcasted) ||
+          (String(data?.cancelledBy || '').toUpperCase() === 'LABOUR' && ['CREATED', 'BROADCASTING'].includes(nextStatus))
+
+        if (isRebroadcast) {
+          setReBroadcastNotice({
+            reason: data?.cancellationReason || '',
+            message: data?.message || 'Your previous service provider cancelled. Finding another provider for you.',
+          })
+          setLabourLocation(null)
+        } else if (['ACCEPTED', 'ASSIGNED', 'EN_ROUTE', 'STARTED', 'COMPLETED'].includes(nextStatus)) {
+          setReBroadcastNotice(null)
+        }
+
+        setBooking((prev) => {
+          if (!prev) return prev
+          if (isRebroadcast) {
+            return {
+              ...prev,
+              status: data.status,
+              laborId: null,
+              acceptedLabourId: null,
+              acceptedLabourIds: [],
+              assignments: [],
+              startOtp: undefined,
+              completionOtp: undefined,
+            }
+          }
+          return { ...prev, status: data.status }
+        })
         dispatch(updateBookingStatusAction(data.status))
-        if (data.status === 'COMPLETED') {
+        if (nextStatus === 'COMPLETED') {
           // Only ask for a rating once payment is done; otherwise send the customer to pay first
           bookingsApi.getBookingStatus(bookingId)
             .then((res) => {
@@ -184,7 +220,7 @@ export function JobTracking() {
             })
             .catch(() => {})
         }
-        if (['ACCEPTED', 'ASSIGNED', 'PARTIALLY_ACCEPTED', 'EN_ROUTE', 'STARTED'].includes(data.status)) {
+        if (['CREATED', 'BROADCASTING', 'ACCEPTED', 'ASSIGNED', 'PARTIALLY_ACCEPTED', 'EN_ROUTE', 'STARTED', 'CANCELLED', 'FAILED'].includes(nextStatus)) {
           bookingsApi.getBookingStatus(bookingId)
             .then((res) => {
               const b = res.data?.booking
@@ -279,9 +315,41 @@ export function JobTracking() {
     )
   }
 
+  const activeReBroadcastRecord =
+    booking?.cancellationRecordId?.reBroadcasted &&
+    booking?.cancellationRecordId?.cancellationStatus === 'CANCELLED'
+      ? booking.cancellationRecordId
+      : null
+  const providerCancelledReSearching =
+    ['CREATED', 'BROADCASTING', 'FAILED'].includes(bookingStatus) &&
+    Boolean(reBroadcastNotice || activeReBroadcastRecord || booking?.reBroadcastReason)
+  const providerCancelReason =
+    reBroadcastNotice?.reason || activeReBroadcastRecord?.reason || booking?.reBroadcastReason || ''
+
+  const handleSearchAgain = async () => {
+    if (!booking?._id || researching) return
+    setResearching(true)
+    setResearchError('')
+    try {
+      const res = await bookingsApi.researchBooking(booking._id)
+      const fresh = res?.data?.booking
+      setBooking((prev) => (prev ? { ...prev, ...(fresh || {}), status: fresh?.status || 'BROADCASTING' } : prev))
+    } catch (err) {
+      setResearchError(err instanceof ApiError ? err.message : 'Could not restart the search. Please try again.')
+    } finally {
+      setResearching(false)
+    }
+  }
+
   if (booking.status === 'FAILED' || booking.status === 'CANCELLED') {
     const isCancelled = booking.status === 'CANCELLED'
     const shortCode = String(booking._id).slice(-6).toUpperCase()
+    const cancelledByLabel =
+      booking.cancelledBy === 'CUSTOMER'
+        ? 'Customer'
+        : booking.cancelledBy === 'LABOUR'
+          ? 'Service Provider'
+          : booking.cancelledBy
 
     return (
       <div className="space-y-4 font-sans pb-12">
@@ -292,7 +360,11 @@ export function JobTracking() {
           </div>
           <div>
             <h3 className="text-xl font-black text-slate-900">
-              Booking {isCancelled ? 'Cancelled' : 'Failed'}
+              {isCancelled
+                ? 'Booking Cancelled'
+                : providerCancelledReSearching
+                  ? 'No Replacement Provider Found Yet'
+                  : 'Booking Failed'}
             </h3>
             <p className="text-xs font-semibold text-slate-500 mt-1">
               Booking #{shortCode}
@@ -300,18 +372,16 @@ export function JobTracking() {
           </div>
 
           <div className="rounded-2xl bg-rose-50/70 border border-rose-100 p-4 text-left space-y-2">
-            {booking.cancellationReason && (
+            {(booking.cancellationReason || providerCancelReason) && (
               <div className="text-xs">
                 <span className="font-bold text-rose-900">Reason: </span>
-                <span className="font-semibold text-rose-700">{booking.cancellationReason}</span>
+                <span className="font-semibold text-rose-700">{booking.cancellationReason || providerCancelReason}</span>
               </div>
             )}
             {booking.cancelledBy && (
               <div className="text-xs">
                 <span className="font-bold text-rose-900">Cancelled By: </span>
-                <span className="font-semibold text-rose-700">
-                  {booking.cancelledBy === 'CUSTOMER' ? 'Customer' : booking.cancelledBy}
-                </span>
+                <span className="font-semibold text-rose-700">{cancelledByLabel}</span>
               </div>
             )}
             {booking.cancelledAt && (
@@ -323,12 +393,29 @@ export function JobTracking() {
               <p className="text-xs text-rose-700 font-medium">
                 {isCancelled
                   ? 'This booking has been cancelled and is no longer active.'
-                  : 'No service partners were available for this request. Please try again.'}
+                  : providerCancelledReSearching
+                    ? 'Your previous service provider cancelled, and no replacement partner has accepted yet. You can search again.'
+                    : 'No service partners were available for this request. Please try again.'}
               </p>
             )}
           </div>
 
+          {researchError && (
+            <p className="text-xs font-semibold text-rose-600">{researchError}</p>
+          )}
+
           <div className="pt-2 flex flex-col gap-2">
+            {!isCancelled && (
+              <button
+                type="button"
+                disabled={researching}
+                onClick={handleSearchAgain}
+                className="w-full rounded-xl bg-brand py-3 text-sm font-bold text-white shadow-sm hover:bg-brand/90 transition flex items-center justify-center gap-2 disabled:opacity-50"
+              >
+                {researching ? <Loader2 className="h-4 w-4 animate-spin" /> : <RotateCcw className="h-4 w-4" />}
+                <span>{researching ? 'Searching...' : 'Search Again'}</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={() => navigate('/user/my-bookings')}
@@ -455,13 +542,39 @@ export function JobTracking() {
         </GlassPanel>
       )}
 
+      {/* Rebroadcast / Provider Cancelled Notice */}
+      {providerCancelledReSearching && (
+        <GlassPanel className="border-amber-200 bg-amber-50/90 p-4 shadow-xs">
+          <div className="flex items-start gap-3">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-amber-100 text-amber-700">
+              <AlertTriangle className="h-4 w-4" />
+            </div>
+            <div className="min-w-0 flex-1">
+              <p className="text-sm font-extrabold text-amber-950">Previous Service Provider Cancelled</p>
+              <p className="mt-0.5 text-xs font-medium text-amber-800 leading-relaxed">
+                {booking.type === 'SCHEDULED' && booking.status === 'CREATED'
+                  ? 'Your assigned service provider cancelled this booking. Your scheduled request is queued and we are matching a replacement partner for your slot.'
+                  : 'Your assigned service provider cancelled this booking. We are searching for another nearby service provider for you right now.'}
+              </p>
+              {providerCancelReason && (
+                <p className="mt-1 text-[11px] font-semibold text-amber-900">
+                  Reason: {providerCancelReason}
+                </p>
+              )}
+            </div>
+          </div>
+        </GlassPanel>
+      )}
+
       {/* Status Badge */}
       <GlassPanel className="border-brand/20 bg-brand/5 px-4 py-3 text-center">
         <p className="text-xs font-bold uppercase tracking-wider text-brand">Current Status</p>
         <p className="mt-1 text-lg font-extrabold text-slate-900">
-          {booking.type === 'SCHEDULED' && booking.status === 'CREATED' 
-            ? 'Scheduled (Awaiting Service Provider)' 
-            : BOOKING_STEPS[currentStepIndex]?.label || booking.status}
+          {booking.type === 'SCHEDULED' && booking.status === 'CREATED'
+            ? (providerCancelledReSearching ? 'Scheduled (Finding Replacement Provider)' : 'Scheduled (Awaiting Service Provider)')
+            : (booking.status === 'BROADCASTING' && providerCancelledReSearching
+              ? 'Finding Replacement Service Provider'
+              : (BOOKING_STEPS[currentStepIndex]?.label || booking.status))}
         </p>
       </GlassPanel>
 

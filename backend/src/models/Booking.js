@@ -237,6 +237,13 @@ const bookingSchema = new mongoose.Schema(
       type: mongoose.Schema.Types.ObjectId,
       ref: 'BookingCancellationRecord',
     },
+    reBroadcastReason: { type: String, default: '' },
+    reBroadcastAt: { type: Date },
+    releasedProviders: [{
+      vendorId: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+      reason: { type: String, default: '' },
+      releasedAt: { type: Date, default: Date.now },
+    }],
     broadcastRadius: { type: Number },
     // When the latest broadcast cycle started (re-search restarts the 90s window; createdAt does not)
     broadcastStartedAt: { type: Date },

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { useSocket } from '../context/SocketContext.jsx'
 import { showDesktopNotification } from '../services/pushNotificationService.js'
 
@@ -49,11 +49,25 @@ export function useBookingSocket(bookingId) {
 
     const handleStatusUpdate = (data) => {
       if (!bookingId || !data?.bookingId || String(data.bookingId) === String(bookingId)) {
+        const nextStatus = String(data?.status || '').toUpperCase()
+        const isRebroadcast =
+          Boolean(data?.reBroadcasted) ||
+          (String(data?.cancelledBy || '').toUpperCase() === 'LABOUR' && ['CREATED', 'BROADCASTING'].includes(nextStatus))
+
         setBookingEvent({ type: 'BOOKING_STATUS_UPDATE', data, timestamp: Date.now() })
-        if (data?.partner || data?.partnerName) {
+        if (isRebroadcast || nextStatus === 'CANCELLED') {
+          setAcceptedPartner(null)
+        } else if (data?.partner || data?.partnerName) {
           setAcceptedPartner((prev) => prev || data)
         }
-        if (data?.status) {
+        if (isRebroadcast) {
+          showDesktopNotification({
+            title: 'Finding Another Provider',
+            body: data?.message || 'Service provider cancelled. Finding another nearby provider...',
+            link: `/user/tracking/${data?.bookingId || bookingId}`,
+            tag: `booking-status-${data?.bookingId || bookingId}`
+          })
+        } else if (data?.status) {
           showDesktopNotification({
             title: 'Booking Status Update',
             body: `Status changed to: ${data.status.replace(/_/g, ' ')}`,
@@ -93,14 +107,16 @@ export function useBookingSocket(bookingId) {
     }
   }, [socket, bookingId])
 
+  const clearEvent = useCallback(() => {
+    setBookingEvent(null)
+    setAcceptedPartner(null)
+  }, [])
+
   return {
     socketStatus,
     bookingEvent,
     acceptedPartner,
-    clearEvent: () => {
-      setBookingEvent(null)
-      setAcceptedPartner(null)
-    },
+    clearEvent,
   }
 }
 

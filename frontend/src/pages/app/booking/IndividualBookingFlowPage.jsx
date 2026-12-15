@@ -172,6 +172,7 @@ export function IndividualBookingFlowPage() {
 
   const [noMatch, setNoMatch] = useState(false)
   const [researching, setResearching] = useState(false)
+  const [reBroadcastNotice, setReBroadcastNotice] = useState('')
   const [imageFiles, setImageFiles] = useState([])
   const [availableServicesList, setAvailableServicesList] = useState([])
 
@@ -279,7 +280,7 @@ export function IndividualBookingFlowPage() {
   const markerInstance = useRef(null)
 
 
-  const { bookingEvent, acceptedPartner } = useBookingSocket(activeBookingId)
+  const { bookingEvent, acceptedPartner, clearEvent } = useBookingSocket(activeBookingId)
 
   useEffect(() => {
     if (draftRef.current?.paymentMethod === 'WALLET') {
@@ -539,6 +540,7 @@ export function IndividualBookingFlowPage() {
         ['ACCEPTED', 'PARTIALLY_ACCEPTED', 'ASSIGNED', 'EN_ROUTE', 'STARTED'].includes(bookingEvent.data?.status))
 
     if (isAcceptedType) {
+      setReBroadcastNotice('')
       const bId = activeBookingId || bookingEvent.data?.bookingId
       if (bId && bId !== activeBookingId) setActiveBookingId(bId)
       if (bookingEvent.data?.partner || bookingEvent.data?.partnerName) {
@@ -599,8 +601,49 @@ export function IndividualBookingFlowPage() {
     } else if (bookingEvent.type === 'BOOKING_FAILED') {
       setNoMatch(true)
     } else if (bookingEvent.type === 'BOOKING_STATUS_UPDATE') {
-      const newStatus = bookingEvent.data?.status
-      setActiveBooking(prev => prev ? { ...prev, status: newStatus } : null)
+      const newStatus = String(bookingEvent.data?.status || '').toUpperCase()
+      const isRebroadcast =
+        Boolean(bookingEvent.data?.reBroadcasted) ||
+        (String(bookingEvent.data?.cancelledBy || '').toUpperCase() === 'LABOUR' && ['CREATED', 'BROADCASTING'].includes(newStatus))
+
+      if (isRebroadcast) {
+        lastHandledPartnerIdRef.current = null
+        clearEvent()
+        setAcceptedPartnerEvent(null)
+        setReBroadcastNotice(
+          bookingEvent.data?.message ||
+            'Your previous service provider cancelled. Finding another nearby service provider...'
+        )
+        setActiveBooking((prev) =>
+          prev
+            ? {
+                ...prev,
+                status: bookingEvent.data?.status,
+                laborId: null,
+                acceptedLabourId: null,
+                acceptedLabourIds: [],
+                assignments: [],
+                startOtp: undefined,
+                completionOtp: undefined,
+              }
+            : null
+        )
+      } else {
+        setActiveBooking((prev) =>
+          prev
+            ? {
+                ...prev,
+                status: bookingEvent.data?.status,
+                ...(newStatus === 'CANCELLED'
+                  ? {
+                      cancelledBy: bookingEvent.data?.cancelledBy || prev.cancelledBy,
+                      cancellationReason: bookingEvent.data?.cancellationReason || prev.cancellationReason,
+                    }
+                  : {}),
+              }
+            : null
+        )
+      }
       if (newStatus === 'COMPLETED') {
         const bId = activeBookingId || bookingEvent.data?.bookingId
         if (bId) {
@@ -618,7 +661,7 @@ export function IndividualBookingFlowPage() {
       setActiveBooking(prev => prev ? { ...prev, status: 'CANCELLED', ...bookingEvent.data } : null)
       clearBookingDraft()
     }
-  }, [bookingEvent, activeBookingId, goStep, playAcceptedChime, handleOpenReview, clearBookingDraft, step, navigate])
+  }, [bookingEvent, activeBookingId, goStep, playAcceptedChime, handleOpenReview, clearBookingDraft, clearEvent, step, navigate])
 
   // Polling fallback to ensure instant transition when provider accepts
   const hasWorkerAssigned = Boolean(
@@ -1185,6 +1228,7 @@ export function IndividualBookingFlowPage() {
       const fresh = res?.data?.booking
       setActiveBooking((prev) => ({ ...(prev || {}), ...(fresh || {}), status: 'BROADCASTING' }))
       setNoMatch(false)
+      setReBroadcastNotice('')
       goStep('searching')
     } catch (err) {
       console.error(err)
@@ -1462,6 +1506,10 @@ export function IndividualBookingFlowPage() {
       (activeBooking?.status || '').toUpperCase() === 'CREATED'
 
     if (isDeferredScheduledWaiting) {
+      const hasProviderCancelled =
+        Boolean(reBroadcastNotice) ||
+        (activeBooking?.cancellationRecordId?.reBroadcasted && activeBooking?.cancellationRecordId?.cancellationStatus === 'CANCELLED') ||
+        Boolean(activeBooking?.reBroadcastReason)
       return (
         <div className="space-y-4 pb-8">
           <AppStackScreenHeader title="Booking scheduled" onBack={() => {
@@ -1470,9 +1518,16 @@ export function IndividualBookingFlowPage() {
           }} />
           <GlassPanel className="p-6 text-center">
             <Clock className="mx-auto h-16 w-16 text-blue-600" aria-hidden />
-            <p className="mt-4 text-lg font-black text-slate-900">Your job is scheduled!</p>
+            <p className="mt-4 text-lg font-black text-slate-900">
+              {hasProviderCancelled ? 'Finding Replacement Service Provider' : 'Your job is scheduled!'}
+            </p>
             <p className="mt-2 text-sm font-medium text-slate-600">
-              We'll start matching you with a nearby service provider closer to your scheduled time. You'll get a notification the moment one accepts.
+              {hasProviderCancelled
+                ? (reBroadcastNotice ||
+                  (activeBooking?.reBroadcastReason
+                    ? `Previous provider unavailable (${activeBooking.reBroadcastReason}). We are matching a replacement provider for your scheduled date and time.`
+                    : 'Your previous service provider cancelled. We are matching a replacement provider for your scheduled date and time.'))
+                : "We'll start matching you with a nearby service provider closer to your scheduled time. You'll get a notification the moment one accepts."}
             </p>
             <div className="mt-4 text-left rounded-xl bg-slate-50 border border-slate-100 p-4 space-y-2">
               <div className="flex justify-between text-sm">
@@ -1526,6 +1581,22 @@ export function IndividualBookingFlowPage() {
           navigate('/user', { replace: true })
         }} />
         <BookingServiceHighlight categoryName={draft.categoryName} serviceName={realUser?.role === 'contractor' && contractorServiceNames ? contractorServiceNames : draft.serviceName} />
+
+        {(reBroadcastNotice ||
+          (activeBooking?.cancellationRecordId?.reBroadcasted && activeBooking?.cancellationRecordId?.cancellationStatus === 'CANCELLED') ||
+          Boolean(activeBooking?.reBroadcastReason)) && (
+          <div className="px-4 mt-4">
+            <div className="rounded-2xl border border-amber-200 bg-amber-50/90 p-3.5 text-left">
+              <p className="text-xs font-extrabold text-amber-950">Previous Service Provider Cancelled</p>
+              <p className="mt-0.5 text-[11px] font-medium text-amber-800">
+                {reBroadcastNotice ||
+                  (activeBooking?.reBroadcastReason
+                    ? `Previous provider unavailable (${activeBooking.reBroadcastReason}). Searching for another nearby provider for you...`
+                    : 'Your previous service provider cancelled. Searching for another nearby provider for you...')}
+              </p>
+            </div>
+          </div>
+        )}
 
         <div className="px-4 mt-6">
           <div className="lc-booking-flow-card">
@@ -1698,7 +1769,11 @@ export function IndividualBookingFlowPage() {
                 <div className="text-xs">
                   <span className="font-bold text-rose-900">Cancelled By: </span>
                   <span className="font-semibold text-rose-700">
-                    {booking.cancelledBy === 'CUSTOMER' ? 'Customer' : booking.cancelledBy}
+                    {booking.cancelledBy === 'CUSTOMER'
+                      ? 'Customer'
+                      : booking.cancelledBy === 'LABOUR'
+                        ? 'Service Provider'
+                        : booking.cancelledBy}
                   </span>
                 </div>
               )}

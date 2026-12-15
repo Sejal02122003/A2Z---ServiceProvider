@@ -222,3 +222,65 @@ export function getLabourDeductionBreakdown(booking, userId) {
     total: commission + platformFee + gst,
   }
 }
+
+/**
+ * Determine whether this provider has already been released / cancelled from the booking
+ * (for example after declining reconfirmation or cancelling while the booking re-broadcasts
+ * to other partners), so provider feeds never render a cancelled booking as active or BROADCASTING.
+ */
+export function isProviderReleasedFromBooking(booking, userId) {
+  if (!booking) return false
+  if (booking.providerCancelled || booking.providerEffectiveStatus === 'CANCELLED') return true
+
+  const uid = idOf(userId)
+  if (!uid) return false
+
+  const hasActiveSlot =
+    idOf(booking.laborId) === uid ||
+    idOf(booking.acceptedLabourId) === uid ||
+    (Array.isArray(booking.acceptedLabourIds) &&
+      booking.acceptedLabourIds.some((id) => idOf(id) === uid)) ||
+    (Array.isArray(booking.assignments) &&
+      booking.assignments.some((a) => idOf(a.labourId) === uid && a.status !== 'CANCELLED')) ||
+    (booking.multiServiceBooking?.isMultiService &&
+      Array.isArray(booking.multiServiceBooking.items) &&
+      booking.multiServiceBooking.items.some(
+        (it) => idOf(it.assignedLabourId) === uid && it.status !== 'CANCELLED'
+      ))
+
+  if (hasActiveSlot) return false
+
+  const inReleasedProviders =
+    Array.isArray(booking.releasedProviders) &&
+    booking.releasedProviders.some((rp) => idOf(rp.vendorId) === uid)
+  const hasCancelledAssignment =
+    Array.isArray(booking.assignments) &&
+    booking.assignments.some((a) => idOf(a.labourId) === uid && a.status === 'CANCELLED')
+  const inRejected =
+    Array.isArray(booking.rejectedBy) && booking.rejectedBy.some((id) => idOf(id) === uid)
+
+  return inReleasedProviders || hasCancelledAssignment || inRejected
+}
+
+export function getProviderEffectiveBookingStatus(booking, userId) {
+  const raw = String(booking?.status || 'CREATED').toUpperCase()
+  if (!booking) return raw
+  if (isProviderReleasedFromBooking(booking, userId)) return 'CANCELLED'
+  return raw
+}
+
+export function getProviderCancellationReason(booking, userId) {
+  if (!booking) return ''
+  const uid = idOf(userId)
+  if (uid && Array.isArray(booking.releasedProviders)) {
+    const entry = booking.releasedProviders.find((rp) => idOf(rp.vendorId) === uid)
+    if (entry?.reason) return entry.reason
+  }
+  if (uid && Array.isArray(booking.assignments)) {
+    const cancelled = booking.assignments.find(
+      (a) => idOf(a.labourId) === uid && a.status === 'CANCELLED' && a.cancellationReason
+    )
+    if (cancelled?.cancellationReason) return cancelled.cancellationReason
+  }
+  return booking.cancellationReason || 'Cancelled by service provider'
+}

@@ -4,7 +4,11 @@ import { useSelector } from 'react-redux'
 import { Calendar, CreditCard, MapPin, User, Loader2, Plus, Minus, Clock, CheckCircle, Star, FileText } from 'lucide-react'
 import { GlassPanel } from '../ui/GlassPanel.jsx'
 import { bookingsApi } from '../../api/bookingsApi.js'
-import { getLabourBookingShare } from '../../lib/bookingLabourShare.js'
+import {
+  getLabourBookingShare,
+  getProviderEffectiveBookingStatus,
+  getProviderCancellationReason,
+} from '../../lib/bookingLabourShare.js'
 import { CancelBookingModal } from './booking/CancelBookingModal.jsx'
 import { RescheduleBookingModal } from './booking/RescheduleBookingModal.jsx'
 import { BookingReviewModal } from './booking/BookingReviewModal.jsx'
@@ -26,7 +30,8 @@ const STATUS_STYLES = {
 export function B2cBookingCard({ booking, isLabour, onBookingUpdated }) {
   const navigate = useNavigate()
   const authUser = useSelector((state) => state.auth.user)
-  const status = (booking.status || 'CREATED').toUpperCase()
+  const rawStatus = (booking.status || 'CREATED').toUpperCase()
+  const status = isLabour ? getProviderEffectiveBookingStatus(booking, authUser?._id) : rawStatus
   // OTPs are only useful while the job is active; hide once finished or cancelled
   const isOtpHidden = (st) => ['COMPLETED', 'CANCELLED', 'REJECTED'].includes(String(st || '').toUpperCase())
   const isPaid = (booking.paymentStatus || '').toUpperCase() === 'PAID'
@@ -38,6 +43,9 @@ export function B2cBookingCard({ booking, isLabour, onBookingUpdated }) {
   
   const subcategory = typeof booking.subcategoryId === 'object' ? booking.subcategoryId : null
   const isActive = (status !== 'COMPLETED' || !isPaid) && status !== 'CANCELLED'
+  const visibleAssignments = !isLabour && status !== 'CANCELLED'
+    ? (booking.assignments || []).filter((a) => a.status !== 'CANCELLED')
+    : (booking.assignments || [])
 
   const [extraHours, setExtraHours] = useState({})
   const [loadingTime, setLoadingTime] = useState(null)
@@ -118,6 +126,15 @@ export function B2cBookingCard({ booking, isLabour, onBookingUpdated }) {
                   <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">{booking.type}</span>
                 </>
               )}
+              {!isLabour &&
+                ['CREATED', 'BROADCASTING', 'FAILED'].includes(status) &&
+                ((booking.cancellationRecordId?.reBroadcasted &&
+                  booking.cancellationRecordId?.cancellationStatus === 'CANCELLED') ||
+                  Boolean(booking.reBroadcastReason)) && (
+                  <span className="rounded-full bg-amber-50 border border-amber-200 px-2 py-0.5 text-[9px] font-bold text-amber-800">
+                    Provider cancelled • Finding replacement
+                  </span>
+                )}
               {booking.isRescheduled && (
                 <span className="rounded-full bg-sky-50 border border-sky-200 px-2 py-0.5 text-[9px] font-bold text-sky-700 uppercase">
                   📅 Rescheduled
@@ -268,11 +285,11 @@ export function B2cBookingCard({ booking, isLabour, onBookingUpdated }) {
               </div>
             )
           ) : (
-            (booking.quantity > 1 || (booking.contractorInfo?.services && booking.contractorInfo.services.length > 0) || (booking.assignments && booking.assignments.length > 0)) ? (
+            (booking.quantity > 1 || (booking.contractorInfo?.services && booking.contractorInfo.services.length > 0) || visibleAssignments.length > 0) ? (
               <div className="mt-2 pt-3 border-t border-slate-100/80 space-y-3">
-                {Array.from({ length: Math.max(booking.quantity || 1, booking.assignments?.length || 0) }).map((_, idx) => {
-                  const assignment = booking.assignments?.[idx];
-                  const profNum = (booking.quantity > 1 || (booking.assignments?.length || 0) > 1) ? ` ${idx + 1}` : '';
+                {Array.from({ length: Math.max(booking.quantity || 1, visibleAssignments.length) }).map((_, idx) => {
+                  const assignment = visibleAssignments[idx];
+                  const profNum = (booking.quantity > 1 || visibleAssignments.length > 1) ? ` ${idx + 1}` : '';
                   return (
                     <div key={idx} className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex items-center gap-3 text-sm text-slate-700">
@@ -428,10 +445,16 @@ export function B2cBookingCard({ booking, isLabour, onBookingUpdated }) {
         </div>
 
         {/* Cancellation Reason note if already cancelled */}
-        {status === 'CANCELLED' && booking.cancellationReason && (
-          <div className="px-4 pb-3 bg-white text-xs font-medium text-rose-600 flex items-center gap-1.5 border-t border-rose-100/60 pt-2">
-            <span className="font-bold">Cancellation Reason:</span>
-            <span className="truncate">{booking.cancellationReason}</span>
+        {status === 'CANCELLED' && (isLabour || booking.cancellationReason || booking.cancelledBy) && (
+          <div className="px-4 pb-3 bg-white text-xs font-medium text-rose-600 flex items-center gap-1.5 border-t border-rose-100/60 pt-2 flex-wrap">
+            {(booking.cancelledBy || isLabour) && (
+              <span className="font-bold text-rose-800">
+                Cancelled by {booking.cancelledBy === 'CUSTOMER' ? 'Customer' : (booking.cancelledBy === 'LABOUR' || isLabour) ? 'Service Provider' : booking.cancelledBy}:
+              </span>
+            )}
+            <span className="truncate">
+              {isLabour ? getProviderCancellationReason(booking, authUser?._id) : (booking.cancellationReason || 'Cancelled')}
+            </span>
           </div>
         )}
 

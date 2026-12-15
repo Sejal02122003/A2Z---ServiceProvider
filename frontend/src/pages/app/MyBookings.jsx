@@ -6,6 +6,7 @@ import { B2cBookingCard } from '../../components/app/B2cBookingCard.jsx'
 import { bookingsApi } from '../../api/bookingsApi.js'
 import { ApiError } from '../../api/http.js'
 import { useAuth } from '../../hooks/useAuth.js'
+import { getProviderEffectiveBookingStatus } from '../../lib/bookingLabourShare.js'
 import { USER_ROLES } from '../../constants/userRoles.js'
 import { AppStackScreenHeader } from '../../components/app/AppStackScreenHeader.jsx'
 import { GlassPanel } from '../../components/ui/GlassPanel.jsx'
@@ -34,7 +35,7 @@ export function MyBookings() {
 
   useEffect(() => {
     let cancelled = false
-    bookingsApi.getMyBookings()
+    bookingsApi.getMyBookings({ portal: isLabour ? 'provider' : 'customer' })
       .then((res) => {
         if (cancelled) return
         setBookings(res.data?.bookings ?? [])
@@ -46,13 +47,18 @@ export function MyBookings() {
         if (!cancelled) setLoading(false)
       })
     return () => { cancelled = true }
-  }, [])
+  }, [isLabour])
+
+  const statusOf = (b) =>
+    isLabour
+      ? getProviderEffectiveBookingStatus(b, user?._id)
+      : String(b?.status || '').toUpperCase()
 
   const { activeBookings, pastBookings } = useMemo(() => {
     const active = []
     const past = []
     for (const b of bookings) {
-      const s = (b.status || '').toUpperCase()
+      const s = statusOf(b)
       const isPaid = (b.paymentStatus || '').toUpperCase() === 'PAID'
       if ((s === 'COMPLETED' && isPaid) || s === 'CANCELLED') {
         past.push(b)
@@ -61,11 +67,11 @@ export function MyBookings() {
       }
     }
     return { activeBookings: active, pastBookings: past }
-  }, [bookings])
+  }, [bookings, isLabour, user?._id])
 
   const completedCount = useMemo(
-    () => pastBookings.filter((b) => (b.status || '').toUpperCase() === 'COMPLETED').length,
-    [pastBookings],
+    () => pastBookings.filter((b) => statusOf(b) === 'COMPLETED').length,
+    [pastBookings, isLabour, user?._id],
   )
   const cancelledCount = pastBookings.length - completedCount
 
@@ -73,8 +79,8 @@ export function MyBookings() {
     if (tab === 'active') return activeBookings
     if (pastFilter === 'all') return pastBookings
     const want = pastFilter === 'completed' ? 'COMPLETED' : 'CANCELLED'
-    return pastBookings.filter((b) => (b.status || '').toUpperCase() === want)
-  }, [tab, pastFilter, activeBookings, pastBookings])
+    return pastBookings.filter((b) => statusOf(b) === want)
+  }, [tab, pastFilter, activeBookings, pastBookings, isLabour, user?._id])
 
   const handleBookingUpdated = (updatedBooking) => {
     setBookings((prev) =>

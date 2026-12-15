@@ -24,8 +24,9 @@ export const bookingsApi = {
     return apiRequest(`/bookings/${id}`, { method: 'GET' })
   },
   
-  getMyBookings: () => {
-    return apiRequest('/bookings/me', { method: 'GET' })
+  getMyBookings: (params = {}) => {
+    const query = params?.portal ? `?portal=${encodeURIComponent(params.portal)}` : ''
+    return apiRequest(`/bookings/me${query}`, { method: 'GET' })
   },
   
   generateInvoice: (id) => {

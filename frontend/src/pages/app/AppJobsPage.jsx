@@ -19,6 +19,7 @@ import {
 } from '../../store/api/workforceApi.js'
 import { bookingsApi } from '../../api/bookingsApi.js'
 import { B2cBookingCard } from '../../components/app/B2cBookingCard.jsx'
+import { getProviderEffectiveBookingStatus } from '../../lib/bookingLabourShare.js'
 import {
   bucketsFromAssignments,
   loadJobDemoState,
@@ -39,11 +40,29 @@ export function AppJobsPage() {
   const [localDemo, setLocalDemo] = useState(() => loadJobDemoState())
   const [b2cBookings, setB2cBookings] = useState([])
 
-  useEffect(() => {
-    bookingsApi.getMyBookings().then(res => {
+  const loadB2cBookings = useCallback(() => {
+    bookingsApi.getMyBookings({ portal: 'provider' }).then(res => {
       if (res.data?.bookings) setB2cBookings(res.data.bookings)
     }).catch(console.error)
   }, [])
+
+  useEffect(() => {
+    loadB2cBookings()
+  }, [loadB2cBookings])
+
+  useEffect(() => {
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') {
+        loadB2cBookings()
+      }
+    }
+    window.addEventListener('focus', onVisible)
+    document.addEventListener('visibilitychange', onVisible)
+    return () => {
+      window.removeEventListener('focus', onVisible)
+      document.removeEventListener('visibilitychange', onVisible)
+    }
+  }, [loadB2cBookings])
 
   const { data: apiData, refetch } = useGetLabourAssignmentsQuery()
   const [respondAssignment] = useRespondAssignmentMutation()
@@ -89,13 +108,34 @@ export function AppJobsPage() {
   const thisMonthCount = useMemo(() => {
     const ym = `${new Date().getFullYear()}-${String(new Date().getMonth() + 1).padStart(2, '0')}`
     const adminCount = demo.history.filter((h) => String(h.completedAt || '').startsWith(ym)).length
-    const b2cCount = b2cBookings.filter(b => (b.status === 'COMPLETED' || b.status === 'CANCELLED') && String(b.updatedAt || b.createdAt || '').startsWith(ym)).length
+    const b2cCount = b2cBookings.filter((b) => {
+      const eff = getProviderEffectiveBookingStatus(b, user?._id)
+      return (eff === 'COMPLETED' || eff === 'CANCELLED') && String(b.updatedAt || b.createdAt || '').startsWith(ym)
+    }).length
     return adminCount + b2cCount
-  }, [demo.history, b2cBookings])
+  }, [demo.history, b2cBookings, user?._id])
 
-  const b2cOffers = useMemo(() => b2cBookings.filter(b => b.status === 'CREATED' || b.status === 'BROADCASTING'), [b2cBookings])
-  const b2cActive = useMemo(() => b2cBookings.filter(b => b.status === 'ACCEPTED' || b.status === 'EN_ROUTE' || b.status === 'STARTED' || b.status === 'ASSIGNED'), [b2cBookings])
-  const b2cHistory = useMemo(() => b2cBookings.filter(b => b.status === 'COMPLETED' || b.status === 'CANCELLED'), [b2cBookings])
+  const b2cOffers = useMemo(
+    () => b2cBookings.filter((b) => {
+      const eff = getProviderEffectiveBookingStatus(b, user?._id)
+      return eff === 'CREATED' || eff === 'BROADCASTING'
+    }),
+    [b2cBookings, user?._id],
+  )
+  const b2cActive = useMemo(
+    () => b2cBookings.filter((b) => {
+      const eff = getProviderEffectiveBookingStatus(b, user?._id)
+      return eff === 'ACCEPTED' || eff === 'EN_ROUTE' || eff === 'STARTED' || eff === 'ASSIGNED'
+    }),
+    [b2cBookings, user?._id],
+  )
+  const b2cHistory = useMemo(
+    () => b2cBookings.filter((b) => {
+      const eff = getProviderEffectiveBookingStatus(b, user?._id)
+      return eff === 'COMPLETED' || eff === 'CANCELLED'
+    }),
+    [b2cBookings, user?._id],
+  )
 
   const tabCounts = useMemo(
     () => ({

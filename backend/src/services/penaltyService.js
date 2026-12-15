@@ -241,6 +241,14 @@ export async function releaseVendorAndRebroadcast(bookingId, vendorId, { reason 
     if (!freshBooking.rejectedBy.some((id) => String(id?._id || id) === String(vendorId))) {
       freshBooking.rejectedBy.push(vendorId)
     }
+    freshBooking.releasedProviders = (freshBooking.releasedProviders || []).filter(
+      (rp) => String(rp.vendorId?._id || rp.vendorId) !== String(vendorId)
+    )
+    freshBooking.releasedProviders.push({
+      vendorId,
+      reason,
+      releasedAt: new Date(),
+    })
     if (String(freshBooking.laborId?._id || freshBooking.laborId) === String(vendorId)) {
       freshBooking.laborId = null
     }
@@ -253,20 +261,59 @@ export async function releaseVendorAndRebroadcast(bookingId, vendorId, { reason 
       )
     }
     if (freshBooking.assignments && freshBooking.assignments.length > 0) {
-      freshBooking.assignments.forEach((a) => {
-        const lid = typeof a.labourId === 'object' ? a.labourId._id : a.labourId
-        if (String(lid) === String(vendorId)) {
-          a.status = 'CANCELLED'
-          a.cancellationReason = reason
+      if (freshBooking.multiServiceBooking?.isMultiService) {
+        freshBooking.assignments.forEach((a) => {
+          const lid = typeof a.labourId === 'object' ? a.labourId._id : a.labourId
+          if (String(lid) === String(vendorId)) {
+            a.status = 'CANCELLED'
+            a.cancellationReason = reason
+          }
+        })
+      } else {
+        freshBooking.assignments = freshBooking.assignments.filter((a) => {
+          const lid = typeof a.labourId === 'object' ? a.labourId._id : a.labourId
+          return String(lid) !== String(vendorId) && a.status !== 'CANCELLED'
+        })
+      }
+    }
+    if (freshBooking.multiServiceBooking?.isMultiService && Array.isArray(freshBooking.multiServiceBooking.items)) {
+      freshBooking.multiServiceBooking.items.forEach((it) => {
+        const aId = typeof it.assignedLabourId === 'object' ? it.assignedLabourId._id : it.assignedLabourId
+        if (String(aId) === String(vendorId)) {
+          it.status = 'PENDING'
+          it.assignedLabourId = null
         }
       })
     }
 
-    freshBooking.status = 'CREATED'
+    const remainingActiveAssignments = (freshBooking.assignments || []).filter((a) =>
+      ['ACCEPTED', 'EN_ROUTE', 'STARTED'].includes(a.status)
+    )
+    freshBooking.status = remainingActiveAssignments.length > 0 ? 'PARTIALLY_ACCEPTED' : 'CREATED'
+    freshBooking.cancelledBy = null
+    freshBooking.cancellationReason = null
+    freshBooking.reBroadcastReason = reason
+    freshBooking.reBroadcastAt = new Date()
+    freshBooking.reconfirmation = { status: 'NOT_REQUIRED' }
     await freshBooking.save()
 
-    const { startBroadcastCycle } = await import('./broadcastService.js')
-    startBroadcastCycle(freshBooking._id).catch((err) =>
+    if (freshBooking.userId) {
+      import('../socket.js')
+        .then(({ emitToUser }) => {
+          emitToUser(freshBooking.userId, 'BOOKING_STATUS_UPDATE', {
+            bookingId: freshBooking._id,
+            status: 'BROADCASTING',
+            reBroadcasted: true,
+            cancelledBy: 'LABOUR',
+            cancellationReason: reason,
+            message: 'Previous service provider is unavailable. Finding another nearby provider...',
+          })
+        })
+        .catch(() => {})
+    }
+
+    const { triggerBookingRebroadcast } = await import('./broadcastService.js')
+    triggerBookingRebroadcast(freshBooking._id).catch((err) =>
       console.error('[Release/Re-broadcast Error]:', err)
     )
 

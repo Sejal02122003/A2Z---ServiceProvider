@@ -133,6 +133,43 @@ const STATUS_CONFIG = {
 
 const STEP_ORDER = ['ACCEPTED', 'EN_ROUTE', 'STARTED', 'COMPLETED']
 
+function isSelfCancelledBooking(b, user) {
+  if (!b) return false
+  if (String(b.cancelledBy || '').toUpperCase() === 'LABOUR') return true
+  const uid = user?._id ? String(user._id) : ''
+  if (!uid) return false
+  if (Array.isArray(b.rejectedBy) && b.rejectedBy.some((id) => String(id?._id || id) === uid)) {
+    return true
+  }
+  if (
+    String(b.cancelledBy || '').toUpperCase() !== 'CUSTOMER' &&
+    Array.isArray(b.assignments) &&
+    b.assignments.some((a) => {
+      const aId = typeof a.labourId === 'object' ? a.labourId?._id : a.labourId
+      return String(aId) === uid && a.status === 'CANCELLED'
+    })
+  ) {
+    return true
+  }
+  return false
+}
+
+function isProviderReleasedFromBooking(b, user) {
+  if (!b) return false
+  const st = String(b.status || '').toUpperCase()
+  if (!['CREATED', 'BROADCASTING'].includes(st)) return false
+  const uid = user?._id ? String(user._id) : ''
+  if (!uid) return false
+  const lId = typeof b.laborId === 'object' ? b.laborId?._id : b.laborId
+  const accId = typeof b.acceptedLabourId === 'object' ? b.acceptedLabourId?._id : b.acceptedLabourId
+  const inAcceptedIds = Array.isArray(b.acceptedLabourIds) && b.acceptedLabourIds.some((id) => String(id?._id || id) === uid)
+  const inAssignments = Array.isArray(b.assignments) && b.assignments.some((a) => {
+    const aId = typeof a.labourId === 'object' ? a.labourId?._id : a.labourId
+    return String(aId) === uid && a.status !== 'CANCELLED'
+  })
+  return String(lId || '') !== uid && String(accId || '') !== uid && !inAcceptedIds && !inAssignments
+}
+
 function isBookingCancelledForLabour(b, user) {
   if (!b) return false
   if (b.status === 'CANCELLED') return true
@@ -167,16 +204,32 @@ export function ActiveJob() {
   const reduce = useReducedMotion()
   const [showPaymentWaiting, setShowPaymentWaiting] = useState(false)
   const [cancelModalOpen, setCancelModalOpen] = useState(false)
+  const cancelModalOpenRef = useRef(false)
+  const selfCancelledRef = useRef(false)
   const mapRef = useRef(null)
   const markerInstance = useRef(null)
 
-  const redirectToHomeOnCancellation = useCallback((reason) => {
-    const finalReason = reason || 'This booking was cancelled by the customer.'
+  useEffect(() => {
+    cancelModalOpenRef.current = cancelModalOpen
+  }, [cancelModalOpen])
+
+  const redirectToHomeOnCancellation = useCallback((reason, cancelledBy = 'CUSTOMER') => {
+    const actor = String(cancelledBy || 'CUSTOMER').toUpperCase()
+    if (selfCancelledRef.current || actor === 'LABOUR') {
+      navigate('/serviceprovider/jobs', { replace: true })
+      return
+    }
+    const defaultMsg =
+      actor === 'ADMIN' || actor === 'SYSTEM'
+        ? 'This booking was cancelled.'
+        : 'This booking was cancelled by the customer.'
+    const finalReason = reason || defaultMsg
     navigate('/serviceprovider', {
       replace: true,
       state: {
         cancelledBookingId: bookingId,
         cancellationNotice: finalReason,
+        cancellationBy: actor,
       },
     })
   }, [bookingId, navigate])
@@ -212,12 +265,14 @@ export function ActiveJob() {
   const handleDeclineReconfirm = useCallback(async () => {
     const confirmed = window.confirm("You will be released from this booking and it will be offered to another provider. Continue?")
     if (!confirmed) return
+    selfCancelledRef.current = true
     setReconfirming(true)
     setReconfirmError('')
     try {
       await broadcastsApi.declineReconfirmation(bookingId)
       navigate('/serviceprovider/jobs', { replace: true })
     } catch (err) {
+      selfCancelledRef.current = false
       setReconfirmError(err instanceof ApiError ? err.message : 'Failed to update. Please try again.')
       setReconfirming(false)
     }
@@ -318,8 +373,13 @@ export function ActiveJob() {
       .then((res) => {
         if (cancelled) return
         const b = res.data?.booking
+        if (b && (isSelfCancelledBooking(b, user) || isProviderReleasedFromBooking(b, user))) {
+          selfCancelledRef.current = true
+          navigate('/serviceprovider/jobs', { replace: true })
+          return
+        }
         if (b && isBookingCancelledForLabour(b, user)) {
-          redirectToHomeOnCancellation(b.cancellationReason)
+          redirectToHomeOnCancellation(b.cancellationReason, b.cancelledBy || 'CUSTOMER')
           return
         }
         setBooking(b)
@@ -343,7 +403,15 @@ export function ActiveJob() {
     const handleStatusUpdate = (data) => {
       if (String(data.bookingId) === String(bookingId)) {
         if (data.status === 'CANCELLED') {
-          redirectToHomeOnCancellation(data.cancellationReason)
+          const actor = String(data.cancelledBy || '').toUpperCase()
+          if (selfCancelledRef.current || actor === 'LABOUR') {
+            selfCancelledRef.current = true
+            if (!cancelModalOpenRef.current) {
+              navigate('/serviceprovider/jobs', { replace: true })
+            }
+            return
+          }
+          redirectToHomeOnCancellation(data.cancellationReason, actor || 'CUSTOMER')
           return
         }
 
@@ -375,7 +443,15 @@ export function ActiveJob() {
 
     const handleBookingCancelled = (data) => {
       if (String(data?.bookingId) === String(bookingId)) {
-        redirectToHomeOnCancellation(data?.cancellationReason || data?.reason)
+        const actor = String(data?.cancelledBy || '').toUpperCase()
+        if (selfCancelledRef.current || actor === 'LABOUR') {
+          selfCancelledRef.current = true
+          if (!cancelModalOpenRef.current) {
+            navigate('/serviceprovider/jobs', { replace: true })
+          }
+          return
+        }
+        redirectToHomeOnCancellation(data?.cancellationReason || data?.reason, actor || 'CUSTOMER')
       }
     }
 
@@ -407,8 +483,15 @@ export function ActiveJob() {
   // refresh, and redirects if the customer cancels.
   const lastPaymentStatusRef = useRef(null)
   const syncBooking = useCallback((b) => {
+    if (isSelfCancelledBooking(b, user) || isProviderReleasedFromBooking(b, user)) {
+      selfCancelledRef.current = true
+      if (!cancelModalOpenRef.current) {
+        navigate('/serviceprovider/jobs', { replace: true })
+      }
+      return
+    }
     if (isBookingCancelledForLabour(b, user)) {
-      redirectToHomeOnCancellation(b.cancellationReason)
+      redirectToHomeOnCancellation(b.cancellationReason, b.cancelledBy || 'CUSTOMER')
       return
     }
     setBooking((prev) => (prev && JSON.stringify(prev) === JSON.stringify(b) ? prev : b))
@@ -428,10 +511,17 @@ export function ActiveJob() {
 
   // Reactive redirect if local booking is marked CANCELLED
   useEffect(() => {
-    if (booking && isBookingCancelledForLabour(booking, user)) {
-      redirectToHomeOnCancellation(booking.cancellationReason)
+    if (booking && (isSelfCancelledBooking(booking, user) || isProviderReleasedFromBooking(booking, user))) {
+      selfCancelledRef.current = true
+      if (!cancelModalOpenRef.current) {
+        navigate('/serviceprovider/jobs', { replace: true })
+      }
+      return
     }
-  }, [booking, redirectToHomeOnCancellation, user])
+    if (booking && isBookingCancelledForLabour(booking, user)) {
+      redirectToHomeOnCancellation(booking.cancellationReason, booking.cancelledBy || 'CUSTOMER')
+    }
+  }, [booking, redirectToHomeOnCancellation, user, navigate])
 
   const handleRequestMaterials = async () => {
     setRequestingMaterials(true)
@@ -550,6 +640,7 @@ export function ActiveJob() {
 
         setUpdating(true)
         setUpdateError('')
+        selfCancelledRef.current = true
         try {
           await bookingsApi.updateBookingStatus(bookingId, {
             status: 'CANCELLED',
@@ -557,6 +648,7 @@ export function ActiveJob() {
           })
           navigate('/serviceprovider/jobs', { replace: true })
         } catch (err) {
+          selfCancelledRef.current = false
           setUpdateError(err instanceof ApiError ? err.message : 'Failed to cancel')
           setUpdating(false)
         }
@@ -570,6 +662,7 @@ export function ActiveJob() {
 
   const handleCancelledCallback = useCallback(
     ({ status, penaltyDeducted, requiresApproval }) => {
+      selfCancelledRef.current = true
       if (requiresApproval) {
         alert(
           'Cancellation request submitted. Flagged as CANCELLATION_REQUESTED for admin approval.'
@@ -632,6 +725,13 @@ export function ActiveJob() {
   }
 
   if (isBookingCancelledForLabour(booking, user)) {
+    const cancelledBySelf = isSelfCancelledBooking(booking, user)
+    const cancelMsg = cancelledBySelf
+      ? 'You have cancelled this booking assignment.'
+      : (booking.cancellationReason ||
+          (booking.cancelledBy && booking.cancelledBy !== 'CUSTOMER'
+            ? 'This booking has been cancelled.'
+            : 'This booking was cancelled by the customer.'))
     return (
       <div className="space-y-4">
         <AppStackScreenHeader title="Booking Cancelled" backTo="/serviceprovider" />
@@ -641,11 +741,9 @@ export function ActiveJob() {
           </div>
           <div>
             <h3 className="text-lg font-bold text-slate-900">Booking Cancelled</h3>
-            <p className="mt-1 text-sm text-slate-600">
-              {booking.cancellationReason || 'This booking was cancelled by the customer.'}
-            </p>
+            <p className="mt-1 text-sm text-slate-600">{cancelMsg}</p>
           </div>
-          <p className="text-xs text-slate-500">Redirecting to home screen...</p>
+          <p className="text-xs text-slate-500">Redirecting...</p>
         </GlassPanel>
       </div>
     )

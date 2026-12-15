@@ -79,7 +79,10 @@ import {
   markNotificationRead,
   subscribeLabourNotifications,
 } from '../../../lib/labourNotifications.js'
-import { getLabourBookingShare } from '../../../lib/bookingLabourShare.js'
+import {
+  getLabourBookingShare,
+  getProviderEffectiveBookingStatus,
+} from '../../../lib/bookingLabourShare.js'
 import { walletEligibilityApi } from '../../../api/walletEligibilityApi.js'
 import { ProviderNotificationBanner } from '../../../components/app/ProviderNotificationBanner.jsx'
 import { ProviderQRPaymentModal } from '../../../components/app/ProviderQRPaymentModal.jsx'
@@ -144,10 +147,14 @@ export function LabourHomeScreen({ user }) {
   const [cancellationNotice, setCancellationNotice] = useState(
     location.state?.cancellationNotice || ''
   )
+  const [cancellationBy, setCancellationBy] = useState(
+    location.state?.cancellationBy || 'CUSTOMER'
+  )
 
   useEffect(() => {
     if (location.state?.cancellationNotice) {
       setCancellationNotice(location.state.cancellationNotice)
+      setCancellationBy(location.state?.cancellationBy || 'CUSTOMER')
       window.history.replaceState({}, document.title)
     }
   }, [location.state])
@@ -169,7 +176,7 @@ export function LabourHomeScreen({ user }) {
 
   const loadBookings = useCallback(() => {
     if (!user || user.id === 'guest' || user._id === 'guest') return
-    bookingsApi.getMyBookings().then(res => {
+    bookingsApi.getMyBookings({ portal: 'provider' }).then(res => {
       setActiveBookings(res.data?.bookings || [])
     }).catch(err => {
       if (err?.message !== 'Authentication required' && err?.status !== 401) {
@@ -373,8 +380,10 @@ export function LabourHomeScreen({ user }) {
 
 
   const todayBooking = useMemo(() => {
-    return activeBookings.find(b => ['ACCEPTED', 'EN_ROUTE', 'STARTED'].includes(b.status))
-  }, [activeBookings])
+    return activeBookings.find((b) =>
+      ['ACCEPTED', 'EN_ROUTE', 'STARTED'].includes(getProviderEffectiveBookingStatus(b, user?._id))
+    )
+  }, [activeBookings, user?._id])
 
   const todayAssignment = useMemo(() => {
     if (!todayBooking) return { job: null, kind: null, raw: null }
@@ -401,7 +410,12 @@ export function LabourHomeScreen({ user }) {
   const todayJob = todayAssignment.job
 
   const upcomingSchedule = useMemo(() => {
-    const scheduled = activeBookings.filter(b => b.type === 'SCHEDULED' && ['ACCEPTED'].includes(b.status) && b._id !== todayBooking?._id)
+    const scheduled = activeBookings.filter(
+      (b) =>
+        b.type === 'SCHEDULED' &&
+        ['ACCEPTED'].includes(getProviderEffectiveBookingStatus(b, user?._id)) &&
+        b._id !== todayBooking?._id
+    )
     return scheduled.map(b => ({
       id: b._id,
       when: new Date(b.scheduledAt).toLocaleDateString(),
@@ -519,7 +533,13 @@ export function LabourHomeScreen({ user }) {
                 <AlertTriangle className="h-5 w-5" />
               </div>
               <div>
-                <p className="text-sm font-bold text-rose-900">Job Cancelled by Customer</p>
+                <p className="text-sm font-bold text-rose-900">
+                  {cancellationBy === 'LABOUR'
+                    ? 'Booking Cancelled by You'
+                    : cancellationBy === 'ADMIN' || cancellationBy === 'SYSTEM'
+                      ? 'Booking Cancelled'
+                      : 'Job Cancelled by Customer'}
+                </p>
                 <p className="mt-0.5 text-xs text-rose-700 leading-relaxed">
                   {cancellationNotice}
                 </p>

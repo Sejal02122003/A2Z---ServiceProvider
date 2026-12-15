@@ -1302,6 +1302,7 @@ export const getBookingStatus = asyncHandler(async (req, res) => {
     .populate('acceptedLabourId', 'fullName phone profileImageUrl labourProfile rating experienceYears')
     .populate('userId', 'fullName phone')
     .populate('assignments.labourId', 'fullName phone profileImageUrl serviceIds labourProfile rating experienceYears')
+    .populate('cancellationRecordId', 'reason reasonCategory cancellationStatus reBroadcasted completedAt')
     .lean()
 
   if (!booking) {
@@ -1370,22 +1371,73 @@ export const getBookingStatus = asyncHandler(async (req, res) => {
   return sendSuccess(res, { data: { booking } })
 })
 
+function resolveProviderBookingState(booking, userId) {
+  const uidStr = String(userId?._id || userId || '')
+  const idOf = (v) => String(v?._id || v || '')
+  if (!uidStr || !booking) return { released: false, reason: '' }
+
+  const hasActiveWorkerSlot =
+    idOf(booking.laborId) === uidStr ||
+    idOf(booking.acceptedLabourId) === uidStr ||
+    (Array.isArray(booking.acceptedLabourIds) &&
+      booking.acceptedLabourIds.some((id) => idOf(id) === uidStr)) ||
+    (Array.isArray(booking.assignments) &&
+      booking.assignments.some((a) => idOf(a.labourId) === uidStr && a.status !== 'CANCELLED')) ||
+    (booking.multiServiceBooking?.isMultiService &&
+      Array.isArray(booking.multiServiceBooking.items) &&
+      booking.multiServiceBooking.items.some(
+        (it) => idOf(it.assignedLabourId) === uidStr && it.status !== 'CANCELLED'
+      ))
+
+  if (hasActiveWorkerSlot) return { released: false, reason: '' }
+
+  const releaseEntry = Array.isArray(booking.releasedProviders)
+    ? booking.releasedProviders.find((rp) => idOf(rp.vendorId) === uidStr)
+    : null
+  const cancelledAssignment = Array.isArray(booking.assignments)
+    ? booking.assignments.find((a) => idOf(a.labourId) === uidStr && a.status === 'CANCELLED')
+    : null
+  const inRejected =
+    Array.isArray(booking.rejectedBy) && booking.rejectedBy.some((id) => idOf(id) === uidStr)
+  const upperStatus = String(booking.status || '').toUpperCase()
+  const isUnassignedWaiting = ['CREATED', 'BROADCASTING', 'FAILED', 'CANCELLED'].includes(upperStatus)
+
+  if (!releaseEntry && !cancelledAssignment && !inRejected && !isUnassignedWaiting) {
+    return { released: false, reason: '' }
+  }
+
+  return {
+    released: true,
+    reason:
+      releaseEntry?.reason ||
+      cancelledAssignment?.cancellationReason ||
+      booking.cancellationReason ||
+      'Cancelled by service provider',
+  }
+}
+
 export const getMyBookings = asyncHandler(async (req, res) => {
   const { role, _id } = req.user
+  const portal = String(req.query?.portal || '').trim().toLowerCase()
 
   let query = {}
   if (role === 'customer') {
     query = { userId: _id }
   } else if (role === 'labour' || role === 'contractor') {
-    query = {
-      $or: [
-        { userId: _id },
+    if (portal === 'customer') {
+      query = { userId: _id }
+    } else {
+      const providerClauses = [
         { laborId: _id, status: { $in: ['ACCEPTED', 'ASSIGNED', 'EN_ROUTE', 'STARTED', 'COMPLETED', 'CANCELLED'] } },
         { acceptedLabourId: _id },
         { 'assignments.labourId': _id },
         { acceptedLabourIds: _id },
-        { 'multiServiceBooking.items.assignedLabourId': _id }
+        { 'multiServiceBooking.items.assignedLabourId': _id },
+        { 'releasedProviders.vendorId': _id },
       ]
+      query = {
+        $or: portal === 'provider' ? providerClauses : [{ userId: _id }, ...providerClauses],
+      }
     }
   } else {
     return sendError(res, { message: 'Unauthorized role for fetching bookings', statusCode: HTTP_STATUS.FORBIDDEN })
@@ -1402,10 +1454,24 @@ export const getMyBookings = asyncHandler(async (req, res) => {
     .populate('laborId', 'fullName phone profileImageUrl')
     .populate('acceptedLabourId', 'fullName phone profileImageUrl')
     .populate('assignments.labourId', 'fullName phone profileImageUrl serviceIds labourProfile')
+    .populate('cancellationRecordId', 'reason reasonCategory cancellationStatus reBroadcasted completedAt')
     .sort({ createdAt: -1 })
     .lean()
 
   bookings.forEach(b => {
+    if (role === 'labour' || role === 'contractor') {
+      const providerState = resolveProviderBookingState(b, _id)
+      if (providerState.released) {
+        b.providerCancelled = true
+        b.providerEffectiveStatus = 'CANCELLED'
+        if (portal === 'provider') {
+          b.status = 'CANCELLED'
+          b.cancelledBy = b.cancelledBy || 'LABOUR'
+          b.cancellationReason = providerState.reason
+        }
+      }
+    }
+
     // Hide OTPs if the requesting user is NOT the customer
     if (String(_id) !== String(b.userId?._id || b.userId)) {
       delete b.startOtp

@@ -430,9 +430,10 @@ export const acceptBroadcast = asyncHandler(async (req, res) => {
     )
     : []
 
+  const activeAssignmentCount = (booking.assignments || []).filter((a) => a.status !== 'CANCELLED').length
   const willBeFullyAccepted = isMultiServiceBooking
     ? (remainingPendingItems.length === 0)
-    : ((booking.assignments?.length || 0) + newAssignments.length >= totalRequested)
+    : (activeAssignmentCount + newAssignments.length >= totalRequested)
 
   const setFields = {
     acceptedLabourId: labour._id,
@@ -440,6 +441,8 @@ export const acceptBroadcast = asyncHandler(async (req, res) => {
   }
   if (willBeFullyAccepted) {
     setFields.status = 'ACCEPTED'
+    setFields.reBroadcastReason = ''
+    setFields.reBroadcastAt = null
   } else if (isMultiServiceBooking) {
     setFields.status = 'PARTIALLY_ACCEPTED'
   }
@@ -863,7 +866,16 @@ export const declineReconfirmation = asyncHandler(async (req, res) => {
 
   if (result.released) {
     import('../socket.js').then(({ emitToUser }) => {
-      emitToUser(booking.userId, 'BOOKING_REBROADCASTING', { bookingId: booking._id, reason: 'Finding a new provider for your booking' })
+      emitToUser(booking.userId, 'BOOKING_REBROADCASTING', {
+        bookingId: booking._id,
+        reason: 'Your previous provider declined reconfirmation. Finding a new provider for your booking.',
+      })
+      emitToUser(vendorId, 'BOOKING_STATUS_UPDATE', {
+        bookingId: booking._id,
+        status: 'CANCELLED',
+        cancelledBy: 'LABOUR',
+        cancellationReason: 'Provider declined reconfirmation',
+      })
     }).catch(() => {})
 
     import('../utils/pushNotificationHelper.js').then(({ sendNotificationToUser }) => {

@@ -296,7 +296,7 @@ export async function startBroadcastCycle(bookingId, options = {}) {
   if (eligibleToConsider.length === 0) {
     console.warn(`[BROADCAST] Booking ${booking._id}: No online/available service providers found right now.`)
     await persistAudit()
-    await markBookingFailed(booking, `No available service providers online right now`)
+    await handleNoEligibleProviders(booking, isSoftOffer, `No available service providers online right now`)
     return
   }
 
@@ -391,7 +391,7 @@ export async function startBroadcastCycle(bookingId, options = {}) {
   if (eligibleLaborers.length === 0) {
     console.warn(`[BROADCAST] Booking ${booking._id} FAILED: No laborers available in system`)
     await persistAudit()
-    await markBookingFailed(booking, 'No Service Providers available in system')
+    await handleNoEligibleProviders(booking, isSoftOffer, 'No Service Providers available in system')
     return
   }
 
@@ -972,6 +972,10 @@ export async function startBroadcastCycle(bookingId, options = {}) {
         console.log(`Booking ${booking._id} soft offer expired with no acceptance; requeued for a later retry.`)
 
         import('../socket.js').then(({ emitToUser }) => {
+          emitToUser(currentBooking.userId, 'BOOKING_STATUS_UPDATE', {
+            bookingId: currentBooking._id,
+            status: 'CREATED',
+          })
           eligibleLaborers.forEach(labor => {
             emitToUser(labor._id, 'BOOKING_EXPIRED', { bookingId: currentBooking._id })
           })
@@ -995,6 +999,24 @@ export async function startBroadcastCycle(bookingId, options = {}) {
   }, timeoutMs)
 }
 
+async function handleNoEligibleProviders(booking, isSoftOffer, failReason) {
+  if (isSoftOffer) {
+    booking.status = 'CREATED'
+    booking.broadcastedTo = []
+    booking.lastSoftBroadcastAt = new Date()
+    await booking.save()
+    console.log(`Booking ${booking._id} soft offer had no current match; requeued as CREATED.`)
+    import('../socket.js').then(({ emitToUser }) => {
+      emitToUser(booking.userId, 'BOOKING_STATUS_UPDATE', {
+        bookingId: booking._id,
+        status: 'CREATED',
+      })
+    }).catch(err => console.error(err))
+    return
+  }
+  await markBookingFailed(booking, failReason)
+}
+
 async function markBookingFailed(booking, reason) {
   booking.status = 'FAILED'
   await booking.save()
@@ -1002,4 +1024,32 @@ async function markBookingFailed(booking, reason) {
   import('../socket.js').then(({ emitToUser }) => {
     emitToUser(booking.userId, 'BOOKING_FAILED', { bookingId: booking._id, reason })
   }).catch(err => console.error(err))
+}
+
+/**
+ * Starts the appropriate broadcast cycle when re-broadcasting a booking:
+ * far-out SCHEDULED jobs use a soft-offer window so they stay queued (CREATED)
+ * rather than falsely marking FAILED if no replacement is online immediately.
+ */
+export async function triggerBookingRebroadcast(bookingId) {
+  const [booking, settings] = await Promise.all([
+    Booking.findById(bookingId).select('type scheduledAt').lean(),
+    SystemSetting.findOne({ configKey: 'master_config' }).lean(),
+  ])
+  if (!booking) return { isFarOutSchedule: false }
+
+  const broadcastLeadMinutes = Number(settings?.broadcastLeadMinutes) > 0 ? Number(settings.broadcastLeadMinutes) : 65
+  const earlyOfferTimeoutMinutes = Number(settings?.earlyOfferTimeoutMinutes) > 0 ? Number(settings.earlyOfferTimeoutMinutes) : 10
+  const isScheduled = String(booking.type || '').toUpperCase() === 'SCHEDULED'
+  const schedMs = booking.scheduledAt ? new Date(booking.scheduledAt).getTime() : NaN
+  const isFarOutSchedule =
+    isScheduled && Number.isFinite(schedMs) && schedMs - Date.now() > broadcastLeadMinutes * 60 * 1000
+
+  await startBroadcastCycle(
+    bookingId,
+    isFarOutSchedule
+      ? { timeoutMs: earlyOfferTimeoutMinutes * 60 * 1000, isSoftOffer: true }
+      : {}
+  )
+  return { isFarOutSchedule }
 }

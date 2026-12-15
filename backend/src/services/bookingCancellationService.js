@@ -542,6 +542,15 @@ export async function processVendorCancellation({
     booking.rejectedBy.push(vendorId)
   }
 
+  booking.releasedProviders = (booking.releasedProviders || []).filter(
+    (rp) => String(rp.vendorId?._id || rp.vendorId) !== String(vendorId)
+  )
+  booking.releasedProviders.push({
+    vendorId,
+    reason: reason || 'Worker cancellation',
+    releasedAt: now,
+  })
+
   // Clear vendor from booking assignment
   if (String(booking.laborId?._id || booking.laborId) === String(vendorId)) {
     booking.laborId = null
@@ -679,23 +688,15 @@ export async function processVendorCancellation({
 
     booking.cancelledBy = null
     booking.cancellationReason = null
-    await booking.save()
-
-    // Trigger re-broadcast cycle for replacement partner
-    import('./broadcastService.js')
-      .then(({ startBroadcastCycle }) => {
-        startBroadcastCycle(booking._id).catch((err) =>
-          console.error('[Re-broadcast Error in processVendorCancellation]:', err)
-        )
-      })
-      .catch((err) => console.error(err))
+    booking.reBroadcastReason = reason || 'Worker cancellation'
+    booking.reBroadcastAt = now
+    booking.reconfirmation = { status: 'NOT_REQUIRED' }
   } else {
     // Scheduled time has passed; mark booking cancelled
     booking.status = 'CANCELLED'
     booking.cancelledBy = 'LABOUR'
     booking.cancelledAt = now
     booking.cancellationReason = reason || 'Worker cancellation'
-    await booking.save()
 
     // Refund customer wallet discount if booking was fully cancelled
     if (booking.walletDiscount?.applied && booking.walletDiscount?.amount > 0) {
@@ -786,6 +787,17 @@ export async function processVendorCancellation({
 
   booking.cancellationRecordId = record._id
   await booking.save()
+
+  if (shouldRebroadcast) {
+    // Trigger re-broadcast after persisting booking & cancellationRecordId to avoid overwriting broadcast state
+    import('./broadcastService.js')
+      .then(({ triggerBookingRebroadcast }) => {
+        triggerBookingRebroadcast(booking._id).catch((err) =>
+          console.error('[Re-broadcast Error in processVendorCancellation]:', err)
+        )
+      })
+      .catch((err) => console.error(err))
+  }
 
   // Emit socket updates
   import('../socket.js')
@@ -988,13 +1000,23 @@ export async function approveCancellationRequest({ recordId, adminUser, adminNot
     } else {
       booking.status = 'CREATED'
     }
+    booking.releasedProviders = (booking.releasedProviders || []).filter(
+      (rp) => String(rp.vendorId?._id || rp.vendorId) !== String(record.vendorId)
+    )
+    booking.releasedProviders.push({
+      vendorId: record.vendorId,
+      reason: record.reason || 'Late cancellation approved by admin',
+      releasedAt: new Date(),
+    })
     booking.cancelledBy = null
     booking.cancellationReason = null
+    booking.reBroadcastReason = record.reason || 'Worker cancellation'
+    booking.reBroadcastAt = new Date()
     await booking.save()
 
     import('./broadcastService.js')
-      .then(({ startBroadcastCycle }) => {
-        startBroadcastCycle(booking._id).catch((err) =>
+      .then(({ triggerBookingRebroadcast }) => {
+        triggerBookingRebroadcast(booking._id).catch((err) =>
           console.error('[Approval Rebroadcast Error]:', err)
         )
       })
