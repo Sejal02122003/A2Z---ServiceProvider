@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { Sparkles, Flame, ChevronRight, Tag } from 'lucide-react'
 import { getCategoryImageUrl, onCategoryImgError } from '../../../lib/labourCategoryDisplay.js'
-import { getServiceOfferDetails } from '../../../lib/serviceOfferUtils.js'
+import { extractOfferedServices } from '../../../lib/serviceOfferUtils.js'
 import { ServiceOfferBadge } from '../services/ServiceOfferBadge.jsx'
 import { AllOffersSheet } from './AllOffersSheet.jsx'
 
@@ -16,32 +16,13 @@ export function IndividualHomeServiceOffers({ tradeGroups, loading, specialOffer
   const offeredServices = useMemo(() => {
     if (!tradeGroups || !Array.isArray(tradeGroups)) return []
     if (specialOffer && specialOffer.isEligible === false) return []
-    const list = []
-
-    for (const group of tradeGroups) {
-      for (const cat of (group.categories || [])) {
-        for (const svc of (cat.services || [])) {
-          const offer = getServiceOfferDetails(svc)
-          if (offer.hasOffer) {
-            list.push({
-              ...svc,
-              parentCat: cat,
-              groupName: group.name,
-              offer,
-            })
-          }
-        }
-      }
-    }
-
-    // Sort by highest percentage or savings
-    return list.sort((a, b) => (b.offer.discountValue || 0) - (a.offer.discountValue || 0))
+    return extractOfferedServices(tradeGroups)
   }, [tradeGroups, specialOffer])
 
   if (loading || offeredServices.length === 0) return null
 
   return (
-    <section className="space-y-3" aria-label="Exclusive Service Offers">
+    <section id="special-offers-section" className="space-y-3 scroll-mt-24" aria-label="Exclusive Service Offers">
       <div className="lc-home-section-head items-end">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-1.5">

@@ -274,3 +274,82 @@ export function resolveSpecialOfferConfig(settingsDoc) {
     effectiveMaxOrders: isActive ? parsedCount : null,
   }
 }
+
+export const DEFAULT_FIRST_USER_OFFER_POPUP = Object.freeze({
+  isEnabled: true,
+  badgeText: 'First-User Exclusive',
+  title: 'Welcome! Your First-Order Offers Are Unlocked',
+  subtitle: 'Enjoy your registration wallet bonus and exclusive discounted service deals from Admin.',
+  highlights: [
+    'Instant checkout savings from your A2Z Welcome Wallet Bonus',
+    'Special discounted prices unlocked on your first orders',
+    'Valid across Salon, Cleaning, AC, Electrical & more',
+  ],
+  bannerImageUrl: '',
+  ctaText: 'Book & Claim Offer',
+  secondaryCtaText: 'View Wallet',
+  showWelcomeBonus: true,
+  showDiscountedServices: true,
+  maxServicesToShow: 6,
+})
+
+/**
+ * Normalize Admin-configurable First-User Offers Popup content from SystemSetting.
+ */
+export function resolveFirstUserOfferPopupConfig(settingsDoc) {
+  const s = settingsDoc?.toObject ? settingsDoc.toObject() : (settingsDoc || {})
+  const raw =
+    s.firstUserOfferPopup && typeof s.firstUserOfferPopup === 'object'
+      ? s.firstUserOfferPopup
+      : {}
+
+  const title =
+    raw.title !== undefined && String(raw.title).trim()
+      ? String(raw.title).trim()
+      : DEFAULT_FIRST_USER_OFFER_POPUP.title
+  const subtitle =
+    raw.subtitle !== undefined
+      ? String(raw.subtitle).trim()
+      : DEFAULT_FIRST_USER_OFFER_POPUP.subtitle
+  const badgeText =
+    raw.badgeText !== undefined
+      ? String(raw.badgeText).trim()
+      : DEFAULT_FIRST_USER_OFFER_POPUP.badgeText
+  const ctaText =
+    raw.ctaText !== undefined && String(raw.ctaText).trim()
+      ? String(raw.ctaText).trim()
+      : DEFAULT_FIRST_USER_OFFER_POPUP.ctaText
+  const secondaryCtaText =
+    raw.secondaryCtaText !== undefined
+      ? String(raw.secondaryCtaText).trim()
+      : DEFAULT_FIRST_USER_OFFER_POPUP.secondaryCtaText
+
+  const highlights = Array.isArray(raw.highlights)
+    ? raw.highlights.map((item) => String(item || '').trim()).filter(Boolean)
+    : [...DEFAULT_FIRST_USER_OFFER_POPUP.highlights]
+
+  const parsedLimit = Number(raw.maxServicesToShow)
+  const maxServicesToShow = Number.isFinite(parsedLimit)
+    ? Math.max(1, Math.min(12, Math.floor(parsedLimit)))
+    : DEFAULT_FIRST_USER_OFFER_POPUP.maxServicesToShow
+
+  return {
+    isEnabled: raw.isEnabled !== undefined ? Boolean(raw.isEnabled) : DEFAULT_FIRST_USER_OFFER_POPUP.isEnabled,
+    badgeText,
+    title,
+    subtitle,
+    highlights,
+    bannerImageUrl: raw.bannerImageUrl !== undefined ? String(raw.bannerImageUrl || '').trim() : '',
+    ctaText,
+    secondaryCtaText,
+    showWelcomeBonus:
+      raw.showWelcomeBonus !== undefined
+        ? Boolean(raw.showWelcomeBonus)
+        : DEFAULT_FIRST_USER_OFFER_POPUP.showWelcomeBonus,
+    showDiscountedServices:
+      raw.showDiscountedServices !== undefined
+        ? Boolean(raw.showDiscountedServices)
+        : DEFAULT_FIRST_USER_OFFER_POPUP.showDiscountedServices,
+    maxServicesToShow,
+  }
+}

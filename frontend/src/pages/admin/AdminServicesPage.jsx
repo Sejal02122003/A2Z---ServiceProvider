@@ -1913,18 +1913,26 @@ export function AdminServicesPage() {
               </p>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={() => {
-              setRuleIsActive(specialOfferRule.isActive)
-              setRuleMaxOrders(String(specialOfferRule.maxEligibleOrders))
-              setEditRuleOpen(true)
-            }}
-            className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-amber-300 bg-white px-3.5 py-2 text-xs font-extrabold text-amber-900 shadow-2xs transition hover:bg-amber-50"
-          >
-            <Edit2 className="h-3.5 w-3.5" />
-            Edit Order Limit
-          </button>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <Link
+              to="/admin/settings#first-user-offer-popup"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-brand/25 bg-brand/5 px-3.5 py-2 text-xs font-extrabold text-brand transition hover:bg-brand/10"
+            >
+              Customize Offer Popup
+            </Link>
+            <button
+              type="button"
+              onClick={() => {
+                setRuleIsActive(specialOfferRule.isActive)
+                setRuleMaxOrders(String(specialOfferRule.maxEligibleOrders))
+                setEditRuleOpen(true)
+              }}
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-amber-300 bg-white px-3.5 py-2 text-xs font-extrabold text-amber-900 shadow-2xs transition hover:bg-amber-50"
+            >
+              <Edit2 className="h-3.5 w-3.5" />
+              Edit Order Limit
+            </button>
+          </div>
         </div>
 
         {editRuleOpen && (

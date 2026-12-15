@@ -44,6 +44,13 @@ export const adminSettingsApi = {
     })
   },
 
+  updateFirstUserOfferPopup: (payload) => {
+    return apiRequest('/admin/settings/first-user-offer-popup', {
+      method: 'PATCH',
+      body: payload,
+    })
+  },
+
   updateLabourCashLimit: (payload) => {
     return apiRequest('/admin/settings/labour-cash-limit', {
       method: 'PATCH',

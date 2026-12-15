@@ -12,9 +12,18 @@ const router = Router()
 router.get('/public', async (req, res) => {
   try {
     const { SystemSetting, DEFAULT_SUPPORT_CONTACT } = await import('../models/SystemSetting.js')
+    const { WalletSetting } = await import('../models/WalletSetting.js')
     const { sendSuccess } = await import('../utils/apiResponse.js')
-    const { resolveChargeConfig, resolveMinimumBookingConfig, resolveSpecialOfferConfig } = await import('../utils/chargeCalculator.js')
-    let settings = await SystemSetting.findOne({ configKey: 'master_config' })
+    const {
+      resolveChargeConfig,
+      resolveMinimumBookingConfig,
+      resolveSpecialOfferConfig,
+      resolveFirstUserOfferPopupConfig,
+    } = await import('../utils/chargeCalculator.js')
+    const [settings, walletSettings] = await Promise.all([
+      SystemSetting.findOne({ configKey: 'master_config' }),
+      WalletSetting.findOne({ configKey: 'master_wallet_config' }).lean(),
+    ])
     const timeSlots = settings?.timeSlots || ['08:00 AM', '10:00 AM', '12:00 PM', '02:00 PM', '04:00 PM', '06:00 PM']
     const freeTrialMessage = settings?.freeTrialMessage || 'Welcome! Enjoy your free trial period.'
     const paymentModes = settings?.paymentModes || { cashEnabled: true, onlineEnabled: true }
@@ -24,6 +33,11 @@ router.get('/public', async (req, res) => {
     const chargeConfig = resolveChargeConfig(settings)
     const minimumBookingAmount = resolveMinimumBookingConfig(settings)
     const specialOffer = resolveSpecialOfferConfig(settings)
+    const firstUserOfferPopup = resolveFirstUserOfferPopupConfig(settings)
+    const welcomeBonus = {
+      enabled: walletSettings?.enabled !== false && walletSettings?.welcomeBonusEnabled !== false,
+      amount: Number(walletSettings?.welcomeBonusAmount ?? 1000),
+    }
     return sendSuccess(res, {
       data: {
         timeSlots,
@@ -38,6 +52,8 @@ router.get('/public', async (req, res) => {
         commission: chargeConfig.commission,
         minimumBookingAmount,
         specialOffer,
+        firstUserOfferPopup,
+        welcomeBonus,
       },
     })
   } catch (e) {
@@ -183,6 +199,25 @@ router.patch(
   ],
   validateRequest,
   settings.updateSpecialOfferSettings,
+)
+
+router.patch(
+  '/first-user-offer-popup',
+  [
+    body('isEnabled').optional().isBoolean(),
+    body('badgeText').optional().isString().trim(),
+    body('title').optional().isString().trim(),
+    body('subtitle').optional().isString().trim(),
+    body('highlights').optional(),
+    body('bannerImageUrl').optional().isString().trim(),
+    body('ctaText').optional().isString().trim(),
+    body('secondaryCtaText').optional().isString().trim(),
+    body('showWelcomeBonus').optional().isBoolean(),
+    body('showDiscountedServices').optional().isBoolean(),
+    body('maxServicesToShow').optional().isNumeric(),
+  ],
+  validateRequest,
+  settings.updateFirstUserOfferPopup,
 )
 
 // Spaces, dashes and brackets are allowed while typing; short codes like 112 are valid for calls

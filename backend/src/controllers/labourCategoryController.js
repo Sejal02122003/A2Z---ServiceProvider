@@ -51,8 +51,22 @@ export const listGrouped = asyncHandler(async (req, res) => {
   }
   
   const rawServices = await import('../models/LabourService.js').then(m => m.LabourService.find(serviceFilter).sort({ sortOrder: 1, name: 1 }).lean())
-  const { getSpecialOfferEligibilityForUser, applySpecialOfferEligibilityToServices } = await import('../services/specialOfferService.js')
-  const specialOfferEligibility = await getSpecialOfferEligibilityForUser(req.user?._id)
+  const [{ SystemSetting }, { WalletSetting }, { resolveFirstUserOfferPopupConfig }, { getSpecialOfferEligibilityForUser, applySpecialOfferEligibilityToServices }] = await Promise.all([
+    import('../models/SystemSetting.js'),
+    import('../models/WalletSetting.js'),
+    import('../utils/chargeCalculator.js'),
+    import('../services/specialOfferService.js'),
+  ])
+  const [masterSettings, walletSettings] = await Promise.all([
+    SystemSetting.findOne({ configKey: 'master_config' }).lean(),
+    WalletSetting.findOne({ configKey: 'master_wallet_config' }).select('enabled welcomeBonusEnabled welcomeBonusAmount').lean(),
+  ])
+  const specialOfferEligibility = await getSpecialOfferEligibilityForUser(req.user?._id, masterSettings)
+  const firstUserOfferPopup = resolveFirstUserOfferPopupConfig(masterSettings)
+  const welcomeBonus = {
+    enabled: walletSettings?.enabled !== false && walletSettings?.welcomeBonusEnabled !== false,
+    amount: Number(walletSettings?.welcomeBonusAmount ?? 1000),
+  }
   const services = applySpecialOfferEligibilityToServices(rawServices, specialOfferEligibility)
 
   const servicesBySubcat = new Map()
@@ -113,6 +127,8 @@ export const listGrouped = asyncHandler(async (req, res) => {
       profileKind: LABOUR_GROUP_KIND.PROFILE,
       tradeKind: LABOUR_GROUP_KIND.TRADE,
       specialOffer: specialOfferEligibility,
+      firstUserOfferPopup,
+      welcomeBonus,
     },
   }
 

@@ -114,3 +114,29 @@ export function getServiceOfferDetails(service) {
     displaySavings,
   }
 }
+
+/**
+ * Extracts and sorts all discounted/special-offer services across grouped categories.
+ * @param {Array} tradeGroups
+ * @returns {Array}
+ */
+export function extractOfferedServices(tradeGroups = []) {
+  if (!Array.isArray(tradeGroups)) return []
+  const list = []
+  for (const group of tradeGroups) {
+    for (const cat of group?.categories || []) {
+      for (const svc of cat?.services || []) {
+        const offer = getServiceOfferDetails(svc)
+        if (offer.hasOffer) {
+          list.push({
+            ...svc,
+            parentCat: cat,
+            groupName: group.name,
+            offer,
+          })
+        }
+      }
+    }
+  }
+  return list.sort((a, b) => (b.offer.discountValue || 0) - (a.offer.discountValue || 0))
+}
