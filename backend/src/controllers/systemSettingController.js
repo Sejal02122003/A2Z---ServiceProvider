@@ -3,7 +3,12 @@ import { BookingCancellationSetting } from '../models/BookingCancellationSetting
 import { asyncHandler } from '../utils/asyncHandler.js'
 import { HTTP_STATUS, sendError, sendSuccess } from '../utils/apiResponse.js'
 import { uploadBufferToCloudinary } from '../services/cloudinaryService.js'
-import { resolveChargeConfig, resolveMinimumBookingConfig, resolveSpecialOfferConfig } from '../utils/chargeCalculator.js'
+import {
+  resolveChargeConfig,
+  resolveMinimumBookingConfig,
+  resolveSpecialOfferConfig,
+  resolveFirstUserOfferPopupConfig,
+} from '../utils/chargeCalculator.js'
 
 function formatSettingsResponse(settingsDoc) {
   const plain = settingsDoc?.toObject ? settingsDoc.toObject() : { ...(settingsDoc || {}) }
@@ -16,6 +21,7 @@ function formatSettingsResponse(settingsDoc) {
     commission: normalized.commission,
     minimumBookingAmount: resolveMinimumBookingConfig(plain),
     specialOffer: resolveSpecialOfferConfig(plain),
+    firstUserOfferPopup: resolveFirstUserOfferPopupConfig(plain),
   }
 }
 
@@ -299,6 +305,82 @@ export const updateSpecialOfferSettings = asyncHandler(async (req, res) => {
 
   return sendSuccess(res, {
     message: 'Special offer eligibility settings updated',
+    data: { settings: formatSettingsResponse(settings) },
+  })
+})
+
+export const updateFirstUserOfferPopup = asyncHandler(async (req, res) => {
+  const {
+    isEnabled,
+    badgeText,
+    title,
+    subtitle,
+    highlights,
+    bannerImageUrl,
+    ctaText,
+    secondaryCtaText,
+    showWelcomeBonus,
+    showDiscountedServices,
+    maxServicesToShow,
+  } = req.body
+
+  let settings = await SystemSetting.findOne({ configKey: 'master_config' })
+  if (!settings) settings = new SystemSetting({ configKey: 'master_config' })
+
+  const current = resolveFirstUserOfferPopupConfig(settings)
+
+  let nextHighlights = current.highlights
+  if (highlights !== undefined) {
+    if (Array.isArray(highlights)) {
+      nextHighlights = highlights.map((h) => String(h || '').trim()).filter(Boolean)
+    } else if (typeof highlights === 'string') {
+      nextHighlights = highlights
+        .split(/\r?\n/)
+        .map((h) => h.trim())
+        .filter(Boolean)
+    }
+  }
+
+  const nextMaxServices =
+    maxServicesToShow !== undefined
+      ? Math.max(1, Math.min(12, Math.floor(Number(maxServicesToShow) || current.maxServicesToShow)))
+      : current.maxServicesToShow
+
+  settings.firstUserOfferPopup = {
+    isEnabled: isEnabled !== undefined ? Boolean(isEnabled) : current.isEnabled,
+    badgeText: badgeText !== undefined ? String(badgeText || '').trim() : current.badgeText,
+    title:
+      title !== undefined
+        ? (String(title || '').trim() || current.title)
+        : current.title,
+    subtitle: subtitle !== undefined ? String(subtitle || '').trim() : current.subtitle,
+    highlights: nextHighlights,
+    bannerImageUrl:
+      bannerImageUrl !== undefined
+        ? String(bannerImageUrl || '').trim()
+        : current.bannerImageUrl,
+    ctaText:
+      ctaText !== undefined
+        ? (String(ctaText || '').trim() || current.ctaText)
+        : current.ctaText,
+    secondaryCtaText:
+      secondaryCtaText !== undefined
+        ? String(secondaryCtaText || '').trim()
+        : current.secondaryCtaText,
+    showWelcomeBonus:
+      showWelcomeBonus !== undefined ? Boolean(showWelcomeBonus) : current.showWelcomeBonus,
+    showDiscountedServices:
+      showDiscountedServices !== undefined
+        ? Boolean(showDiscountedServices)
+        : current.showDiscountedServices,
+    maxServicesToShow: nextMaxServices,
+  }
+
+  settings.updatedBy = req.user._id
+  await settings.save()
+
+  return sendSuccess(res, {
+    message: 'First-user offer popup settings updated',
     data: { settings: formatSettingsResponse(settings) },
   })
 })

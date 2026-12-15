@@ -1,10 +1,14 @@
 import { useCallback, useEffect, useState, useRef } from 'react'
 import { motion, useReducedMotion } from 'framer-motion'
 import { Link } from 'react-router-dom'
-import { Settings, Percent, IndianRupee, Wallet, Receipt, AlertTriangle, CheckCircle2, Loader2, Clock, Image as ImageIcon, Trash2, Radio, Search, ShieldCheck, Phone } from 'lucide-react'
+import { Settings, Percent, IndianRupee, Wallet, Receipt, AlertTriangle, CheckCircle2, Loader2, Clock, Image as ImageIcon, Trash2, Radio, Search, ShieldCheck, Phone, Gift, Plus, Eye } from 'lucide-react'
 import { adminSettingsApi } from '../../api/adminSettingsApi.js'
 import { walletsApi } from '../../api/walletsApi.js'
 import { fetchAdminLabourCategoryTree, updateAdminLabourCategoryGst } from '../../api/adminLabourCategoriesApi.js'
+import { assetUrlFromUpload, uploadMedia } from '../../api/uploadApi.js'
+import { UPLOAD_FOLDERS } from '../../constants/uploadFolders.js'
+import { FirstUserOffersModal } from '../../components/app/FirstUserOffersModal.jsx'
+import { DEFAULT_FIRST_USER_POPUP_CONTENT } from '../../lib/firstUserOfferStorage.js'
 import { ApiError } from '../../api/http.js'
 import { GlassPanel } from '../../components/ui/GlassPanel.jsx'
 import { AppPrimaryButton } from '../../components/app/AppPrimaryButton.jsx'
@@ -201,6 +205,13 @@ export function AdminSettingsPage() {
   const [specialOfferActive, setSpecialOfferActive] = useState(true)
   const [specialOfferMaxOrders, setSpecialOfferMaxOrders] = useState('3')
 
+  // First-User Offers Popup Content
+  const [offerPopup, setOfferPopup] = useState({ ...DEFAULT_FIRST_USER_POPUP_CONTENT })
+  const [newHighlightInput, setNewHighlightInput] = useState('')
+  const [uploadingPopupBanner, setUploadingPopupBanner] = useState(false)
+  const [previewPopupOpen, setPreviewPopupOpen] = useState(false)
+  const popupBannerInputRef = useRef(null)
+
   // Support & emergency contact details shown in the app
   const [supportContact, setSupportContact] = useState({
     supportPhone: '',
@@ -310,6 +321,17 @@ export function AdminSettingsPage() {
           setSpecialOfferMaxOrders(String(s.specialOffer.maxEligibleOrders ?? 3))
         }
 
+        // First-User Offers Popup Content
+        if (s.firstUserOfferPopup && typeof s.firstUserOfferPopup === 'object') {
+          setOfferPopup((prev) => ({
+            ...prev,
+            ...s.firstUserOfferPopup,
+            highlights: Array.isArray(s.firstUserOfferPopup.highlights)
+              ? s.firstUserOfferPopup.highlights
+              : prev.highlights,
+          }))
+        }
+
         // Simulated Opportunities
         if (s.simulatedOpportunitiesEnabled != null) {
           setSimulatedOpportunitiesEnabled(Boolean(s.simulatedOpportunitiesEnabled))
@@ -404,6 +426,13 @@ export function AdminSettingsPage() {
       setDeleteConfirmType(null)
     }
   }
+
+  useEffect(() => {
+    if (!loading && window.location.hash === '#first-user-offer-popup') {
+      const el = document.getElementById('first-user-offer-popup')
+      if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    }
+  }, [loading])
 
   if (loading) {
     return (
@@ -1393,6 +1422,344 @@ export function AdminSettingsPage() {
           </AppPrimaryButton>
         </SettingsSection>
 
+        {/* First-User Offers Popup Content */}
+        <div id="first-user-offer-popup" className="scroll-mt-24">
+          <SettingsSection
+            icon={Gift}
+            title="First-User Offers Popup Content"
+            description="Manage the popup shown to new users on signup/first login and eligible first-N-order users on Home"
+            accent="amber-600"
+          >
+            <div className="flex items-center justify-between gap-3 rounded-xl border border-slate-200/80 bg-slate-50/70 p-3.5">
+              <div
+                className="min-w-0 cursor-pointer"
+                onClick={() => setOfferPopup((p) => ({ ...p, isEnabled: !p.isEnabled }))}
+              >
+                <div className="flex items-center gap-2">
+                  <p className="text-sm font-bold text-slate-800">Enable First-User Offers Popup</p>
+                  <span
+                    className={`rounded-full px-2 py-0.5 text-[10px] font-black uppercase ${
+                      offerPopup.isEnabled ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-200 text-slate-600'
+                    }`}
+                  >
+                    {offerPopup.isEnabled ? 'Active' : 'Disabled'}
+                  </span>
+                </div>
+                <p className="mt-0.5 text-[11px] text-slate-500">
+                  Shows Admin&apos;s Welcome Bonus &amp; discounted service deals in a popup for eligible users.
+                </p>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={offerPopup.isEnabled}
+                onClick={() => setOfferPopup((p) => ({ ...p, isEnabled: !p.isEnabled }))}
+                className={`relative inline-flex h-6 w-11 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-brand focus:ring-offset-2 ${offerPopup.isEnabled ? 'bg-brand' : 'bg-slate-200'}`}
+              >
+                <span
+                  aria-hidden="true"
+                  className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out ${offerPopup.isEnabled ? 'translate-x-5' : 'translate-x-0'}`}
+                />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div>
+                <label className={labelClass} htmlFor="offer-popup-badge">
+                  Popup Badge Text
+                </label>
+                <input
+                  id="offer-popup-badge"
+                  className={inputClass + ' mt-1.5'}
+                  type="text"
+                  placeholder="First-User Exclusive"
+                  value={offerPopup.badgeText}
+                  onChange={(e) => setOfferPopup((p) => ({ ...p, badgeText: e.target.value }))}
+                />
+              </div>
+
+              <div>
+                <label className={labelClass} htmlFor="offer-popup-title">
+                  Popup Heading / Title
+                </label>
+                <input
+                  id="offer-popup-title"
+                  className={inputClass + ' mt-1.5'}
+                  type="text"
+                  placeholder="Welcome! Your First-Order Offers Are Unlocked"
+                  value={offerPopup.title}
+                  onChange={(e) => setOfferPopup((p) => ({ ...p, title: e.target.value }))}
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className={labelClass} htmlFor="offer-popup-subtitle">
+                Popup Subtitle / Message
+              </label>
+              <textarea
+                id="offer-popup-subtitle"
+                rows={2}
+                className={inputClass + ' mt-1.5 resize-none'}
+                placeholder="Enjoy your registration wallet bonus and exclusive discounted service deals from Admin."
+                value={offerPopup.subtitle}
+                onChange={(e) => setOfferPopup((p) => ({ ...p, subtitle: e.target.value }))}
+              />
+            </div>
+
+            {/* Banner Image Upload / URL */}
+            <div className="space-y-2 rounded-xl border border-slate-200/80 bg-slate-50/60 p-3.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <p className="text-xs font-bold uppercase tracking-wider text-slate-600">
+                    Optional Popup Banner Image
+                  </p>
+                  <p className="text-[11px] text-slate-500">
+                    Shown inside the popup header instead of the default gift badge
+                  </p>
+                </div>
+                <div className="flex items-center gap-2">
+                  <input
+                    ref={popupBannerInputRef}
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    onChange={async (e) => {
+                      const file = e.target.files?.[0]
+                      if (!file) return
+                      setUploadingPopupBanner(true)
+                      try {
+                        const res = await uploadMedia(file, UPLOAD_FOLDERS.GENERAL_MEDIA)
+                        const url = assetUrlFromUpload(res)
+                        if (url) {
+                          setOfferPopup((p) => ({ ...p, bannerImageUrl: url }))
+                          showToast('Popup banner image uploaded')
+                        }
+                      } catch (err) {
+                        showToast(err instanceof ApiError ? err.message : 'Failed to upload banner image', 'error')
+                      } finally {
+                        setUploadingPopupBanner(false)
+                        if (popupBannerInputRef.current) popupBannerInputRef.current.value = ''
+                      }
+                    }}
+                  />
+                  <button
+                    type="button"
+                    disabled={uploadingPopupBanner}
+                    onClick={() => popupBannerInputRef.current?.click()}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+                  >
+                    {uploadingPopupBanner ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <ImageIcon className="h-3.5 w-3.5" />}
+                    <span>{uploadingPopupBanner ? 'Uploading...' : 'Upload Image'}</span>
+                  </button>
+                  {offerPopup.bannerImageUrl ? (
+                    <button
+                      type="button"
+                      onClick={() => setOfferPopup((p) => ({ ...p, bannerImageUrl: '' }))}
+                      className="inline-flex items-center gap-1 rounded-xl border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-xs font-bold text-rose-700 hover:bg-rose-100"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                      Remove
+                    </button>
+                  ) : null}
+                </div>
+              </div>
+              <input
+                type="url"
+                placeholder="Or paste image URL (https://...)"
+                value={offerPopup.bannerImageUrl}
+                onChange={(e) => setOfferPopup((p) => ({ ...p, bannerImageUrl: e.target.value }))}
+                className={inputClass}
+              />
+              {offerPopup.bannerImageUrl ? (
+                <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
+                  <img
+                    src={offerPopup.bannerImageUrl}
+                    alt="Offer popup banner preview"
+                    className="h-32 w-full object-cover"
+                  />
+                </div>
+              ) : null}
+            </div>
+
+            {/* Offer Highlights List */}
+            <div className="space-y-2.5 rounded-xl border border-slate-200/80 bg-slate-50/60 p-3.5">
+              <div className="flex items-center justify-between">
+                <p className="text-xs font-bold uppercase tracking-wider text-slate-600">
+                  Offer Highlights List
+                </p>
+                <span className="text-[11px] font-semibold text-slate-500">
+                  {(offerPopup.highlights || []).length} point{(offerPopup.highlights || []).length === 1 ? '' : 's'}
+                </span>
+              </div>
+              <div className="space-y-2">
+                {(offerPopup.highlights || []).map((line, idx) => (
+                  <div key={idx} className="flex items-center gap-2">
+                    <input
+                      type="text"
+                      value={line}
+                      onChange={(e) => {
+                        const next = [...(offerPopup.highlights || [])]
+                        next[idx] = e.target.value
+                        setOfferPopup((p) => ({ ...p, highlights: next }))
+                      }}
+                      className={inputClass + ' py-2'}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setOfferPopup((p) => ({
+                          ...p,
+                          highlights: (p.highlights || []).filter((_, i) => i !== idx),
+                        }))
+                      }}
+                      className="shrink-0 rounded-xl border border-rose-200 bg-white p-2.5 text-rose-600 hover:bg-rose-50"
+                      aria-label="Remove highlight"
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+              <div className="flex items-center gap-2 pt-1">
+                <input
+                  type="text"
+                  value={newHighlightInput}
+                  onChange={(e) => setNewHighlightInput(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && newHighlightInput.trim()) {
+                      e.preventDefault()
+                      setOfferPopup((p) => ({
+                        ...p,
+                        highlights: [...(p.highlights || []), newHighlightInput.trim()],
+                      }))
+                      setNewHighlightInput('')
+                    }
+                  }}
+                  placeholder="Add new highlight line (e.g. Zero extra fee on first booking)"
+                  className={inputClass + ' py-2'}
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!newHighlightInput.trim()) return
+                    setOfferPopup((p) => ({
+                      ...p,
+                      highlights: [...(p.highlights || []), newHighlightInput.trim()],
+                    }))
+                    setNewHighlightInput('')
+                  }}
+                  className="inline-flex shrink-0 items-center gap-1 rounded-xl bg-brand px-3.5 py-2.5 text-xs font-bold text-white hover:bg-brand-600"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  Add
+                </button>
+              </div>
+            </div>
+
+            {/* Included Offer Sections + CTA Text */}
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <label className="flex items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 cursor-pointer">
+                <div>
+                  <p className="text-xs font-bold text-slate-800">Show Welcome Wallet Bonus</p>
+                  <p className="text-[11px] text-slate-500">Show ₹{(walletSettings.welcomeBonusAmount ?? 1000).toLocaleString('en-IN')} bonus card</p>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={offerPopup.showWelcomeBonus !== false}
+                  onChange={(e) => setOfferPopup((p) => ({ ...p, showWelcomeBonus: e.target.checked }))}
+                  className="h-4 w-4 accent-brand rounded"
+                />
+              </label>
+
+              <label className="flex items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 cursor-pointer">
+                <div>
+                  <p className="text-xs font-bold text-slate-800">Show Discounted Services</p>
+                  <p className="text-[11px] text-slate-500">Show active service offers in popup</p>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={offerPopup.showDiscountedServices !== false}
+                  onChange={(e) => setOfferPopup((p) => ({ ...p, showDiscountedServices: e.target.checked }))}
+                  className="h-4 w-4 accent-brand rounded"
+                />
+              </label>
+            </div>
+
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+              <div>
+                <label className={labelClass} htmlFor="offer-popup-cta">
+                  Primary Button Text
+                </label>
+                <input
+                  id="offer-popup-cta"
+                  className={inputClass + ' mt-1.5'}
+                  type="text"
+                  placeholder="Book & Claim Offer"
+                  value={offerPopup.ctaText}
+                  onChange={(e) => setOfferPopup((p) => ({ ...p, ctaText: e.target.value }))}
+                />
+              </div>
+              <div>
+                <label className={labelClass} htmlFor="offer-popup-secondary-cta">
+                  Wallet Button Text
+                </label>
+                <input
+                  id="offer-popup-secondary-cta"
+                  className={inputClass + ' mt-1.5'}
+                  type="text"
+                  placeholder="View Wallet"
+                  value={offerPopup.secondaryCtaText}
+                  onChange={(e) => setOfferPopup((p) => ({ ...p, secondaryCtaText: e.target.value }))}
+                />
+              </div>
+              <div>
+                <label className={labelClass} htmlFor="offer-popup-max-services">
+                  Max Services Shown
+                </label>
+                <input
+                  id="offer-popup-max-services"
+                  className={inputClass + ' mt-1.5 font-mono font-bold'}
+                  type="number"
+                  min={1}
+                  max={12}
+                  value={offerPopup.maxServicesToShow}
+                  onChange={(e) => setOfferPopup((p) => ({ ...p, maxServicesToShow: e.target.value }))}
+                />
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-3 pt-1">
+              <div className="flex-1 min-w-[200px]">
+                <AppPrimaryButton
+                  type="button"
+                  loading={saving === 'First-User Offers Popup'}
+                  onClick={() => {
+                    const cleanHighlights = (offerPopup.highlights || []).map((h) => String(h || '').trim()).filter(Boolean)
+                    const maxServices = Math.max(1, Math.min(12, Math.floor(Number(offerPopup.maxServicesToShow) || 6)))
+                    setOfferPopup((p) => ({ ...p, highlights: cleanHighlights, maxServicesToShow: maxServices }))
+                    handleSave('First-User Offers Popup', adminSettingsApi.updateFirstUserOfferPopup, {
+                      ...offerPopup,
+                      highlights: cleanHighlights,
+                      maxServicesToShow: maxServices,
+                    })
+                  }}
+                >
+                  Save Offer Popup Content
+                </AppPrimaryButton>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPreviewPopupOpen(true)}
+                className="inline-flex items-center justify-center gap-2 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-xs font-extrabold text-amber-900 hover:bg-amber-100 transition"
+              >
+                <Eye className="h-4 w-4" />
+                Preview Popup
+              </button>
+            </div>
+          </SettingsSection>
+        </div>
+
         {/* Dynamic Wallet Deduction & Welcome Bonus Settings Section */}
         <SettingsSection
           icon={Wallet}
@@ -1583,6 +1950,38 @@ export function AdminSettingsPage() {
         </SettingsSection>
 
       </div>
+
+      <FirstUserOffersModal
+        open={previewPopupOpen}
+        onClose={() => setPreviewPopupOpen(false)}
+        popupConfig={offerPopup}
+        welcomeBonus={{
+          enabled: walletSettings.enabled !== false && walletSettings.welcomeBonusEnabled !== false,
+          amount: Number(walletSettings.welcomeBonusAmount ?? 1000),
+          credited: true,
+        }}
+        specialOffer={{
+          isLimitEnabled: specialOfferActive,
+          maxEligibleOrders: Math.max(0, Math.floor(Number(specialOfferMaxOrders) || 0)),
+          remainingOfferOrders: Math.max(0, Math.floor(Number(specialOfferMaxOrders) || 0)),
+          currentOrderNumber: 1,
+          isEligible: true,
+        }}
+        offeredServices={[
+          {
+            _id: 'preview-service-1',
+            name: 'Sample Discounted Service',
+            parentCat: { name: 'Featured Category' },
+            offer: {
+              offerBadge: '20% OFF',
+              displayOriginalPrice: '₹499',
+              displayPrice: '₹399',
+              displaySavings: '₹100',
+            },
+          },
+        ]}
+        isPreview
+      />
     </div>
   )
 }

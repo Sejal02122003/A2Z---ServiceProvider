@@ -54,6 +54,13 @@ import { displayBookingsList, loadIndividualBookings } from '../../../lib/indivi
 import { buildBookingFlowPath } from '../../../lib/bookingFlowNavigation.js'
 import { useAuth } from '../../../hooks/useAuth.js'
 import { CustomerNotificationBanner } from '../../../components/app/CustomerNotificationBanner.jsx'
+import { FirstUserOffersModal } from '../../../components/app/FirstUserOffersModal.jsx'
+import { extractOfferedServices } from '../../../lib/serviceOfferUtils.js'
+import {
+  hasSeenFirstUserPopupInSession,
+  markFirstUserPopupSeenInSession,
+} from '../../../lib/firstUserOfferStorage.js'
+import { USER_ROLES } from '../../../constants/userRoles.js'
 import heroImg from '../../../assets/hero.png'
 
 function formatBookingDay(serviceDate) {
@@ -79,6 +86,9 @@ export function IndividualHomeScreen({ user }) {
 
   const [tradeGroups, setTradeGroups] = useState([])
   const [specialOfferMeta, setSpecialOfferMeta] = useState(null)
+  const [offerPopupConfig, setOfferPopupConfig] = useState(null)
+  const [welcomeBonusMeta, setWelcomeBonusMeta] = useState(null)
+  const [homeOfferPopupOpen, setHomeOfferPopupOpen] = useState(false)
   const [groupsLoading, setGroupsLoading] = useState(true)
   const [selectedGroupId, setSelectedGroupId] = useState(null)
 
@@ -200,6 +210,8 @@ export function IndividualHomeScreen({ user }) {
           const meta = res.data?.meta ?? {}
           const tradeKind = meta.tradeKind ?? 'trade'
           setSpecialOfferMeta(meta.specialOffer ?? null)
+          setOfferPopupConfig(meta.firstUserOfferPopup ?? null)
+          setWelcomeBonusMeta(meta.welcomeBonus ?? null)
           setTradeGroups(groups.filter((g) => g.kind === tradeKind))
         })
         .catch(() => {
@@ -293,6 +305,52 @@ export function IndividualHomeScreen({ user }) {
     return () => { cancelled = true }
   }, [])
 
+
+  const homeOfferedServices = useMemo(() => {
+    if (specialOfferMeta && specialOfferMeta.isEligible === false) return []
+    return extractOfferedServices(tradeGroups)
+  }, [tradeGroups, specialOfferMeta])
+
+  useEffect(() => {
+    if (groupsLoading) return
+    if (user?.role === USER_ROLES.ADMIN || user?.role === USER_ROLES.SUB_ADMIN) return
+    if (quickBookModeOpen || quickBookTypeOpen || detailId) return
+    if (offerPopupConfig?.isEnabled === false) return
+    if (hasSeenFirstUserPopupInSession(user)) return
+
+    const isEligibleFirstUser = specialOfferMeta?.isLimitEnabled
+      ? Boolean(specialOfferMeta?.isEligible) && Number(specialOfferMeta?.remainingOfferOrders ?? 0) > 0
+      : Number(specialOfferMeta?.usedOrdersCount ?? 0) === 0
+
+    if (!isEligibleFirstUser) return
+
+    const showServices = offerPopupConfig?.showDiscountedServices !== false && homeOfferedServices.length > 0
+    const showBonus =
+      offerPopupConfig?.showWelcomeBonus !== false &&
+      welcomeBonusMeta?.enabled !== false &&
+      Number(welcomeBonusMeta?.amount ?? 0) > 0
+    const showBanner = Boolean(offerPopupConfig?.bannerImageUrl)
+
+    if (!showServices && !showBonus && !showBanner) return
+
+    const timer = setTimeout(() => {
+      if (hasSeenFirstUserPopupInSession(user) || document.getElementById('welcome-bonus-modal-card')) return
+      markFirstUserPopupSeenInSession(user)
+      setHomeOfferPopupOpen(true)
+    }, 750)
+
+    return () => clearTimeout(timer)
+  }, [
+    groupsLoading,
+    user,
+    quickBookModeOpen,
+    quickBookTypeOpen,
+    detailId,
+    offerPopupConfig,
+    specialOfferMeta,
+    welcomeBonusMeta,
+    homeOfferedServices.length,
+  ])
 
   const openDetail = useCallback((id) => {
     setDetailId(id)
@@ -410,6 +468,47 @@ export function IndividualHomeScreen({ user }) {
           />
         ) : null}
       </AnimatePresence>
+
+      <FirstUserOffersModal
+        open={homeOfferPopupOpen}
+        onClose={() => {
+          markFirstUserPopupSeenInSession(user)
+          setHomeOfferPopupOpen(false)
+        }}
+        popupConfig={offerPopupConfig}
+        welcomeBonus={
+          welcomeBonusMeta
+            ? {
+                enabled: welcomeBonusMeta.enabled !== false,
+                amount: Number(welcomeBonusMeta.amount ?? 1000),
+                credited: Boolean(user?.welcomeBonusCredited),
+              }
+            : null
+        }
+        specialOffer={specialOfferMeta}
+        offeredServices={homeOfferedServices}
+        onPrimaryAction={() => {
+          markFirstUserPopupSeenInSession(user)
+          setHomeOfferPopupOpen(false)
+          const el = document.getElementById('special-offers-section')
+          if (el) {
+            el.scrollIntoView({ behavior: 'smooth', block: 'start' })
+          } else {
+            goSearch()
+          }
+        }}
+        onSecondaryAction={() => {
+          markFirstUserPopupSeenInSession(user)
+          setHomeOfferPopupOpen(false)
+          navigate(user?._id && user._id !== 'guest' ? '/user/wallet' : '/users/auth')
+        }}
+        onSelectService={(cat) => {
+          markFirstUserPopupSeenInSession(user)
+          setHomeOfferPopupOpen(false)
+          if (cat) handleQuickBookCategory(cat)
+          else goSearch()
+        }}
+      />
     </div>
   )
 }

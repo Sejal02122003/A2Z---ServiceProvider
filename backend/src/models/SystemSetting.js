@@ -65,6 +65,34 @@ const commissionSchema = new mongoose.Schema(
   { _id: false }
 )
 
+const firstUserOfferPopupSchema = new mongoose.Schema(
+  {
+    isEnabled: { type: Boolean, default: true },
+    badgeText: { type: String, trim: true, default: 'First-User Exclusive' },
+    title: { type: String, trim: true, default: 'Welcome! Your First-Order Offers Are Unlocked' },
+    subtitle: {
+      type: String,
+      trim: true,
+      default: 'Enjoy your registration wallet bonus and exclusive discounted service deals from Admin.',
+    },
+    highlights: {
+      type: [String],
+      default: [
+        'Instant checkout savings from your A2Z Welcome Wallet Bonus',
+        'Special discounted prices unlocked on your first orders',
+        'Valid across Salon, Cleaning, AC, Electrical & more',
+      ],
+    },
+    bannerImageUrl: { type: String, trim: true, default: '' },
+    ctaText: { type: String, trim: true, default: 'Book & Claim Offer' },
+    secondaryCtaText: { type: String, trim: true, default: 'View Wallet' },
+    showWelcomeBonus: { type: Boolean, default: true },
+    showDiscountedServices: { type: Boolean, default: true },
+    maxServicesToShow: { type: Number, min: 1, max: 12, default: 6 },
+  },
+  { _id: false }
+)
+
 const systemSettingSchema = new mongoose.Schema(
   {
     configKey: {
@@ -116,6 +144,11 @@ const systemSettingSchema = new mongoose.Schema(
     specialOffer: {
       isActive: { type: Boolean, default: true },
       maxEligibleOrders: { type: Number, min: 0, default: 3 },
+    },
+    // Admin-editable popup shown to first / eligible first-N-order users on signup & Home
+    firstUserOfferPopup: {
+      type: firstUserOfferPopupSchema,
+      default: () => ({}),
     },
     // One-time Welcome Kit fee charged to every new service partner (admin controlled)
     welcomeKitFee: {
